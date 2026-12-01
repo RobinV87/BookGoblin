@@ -91,14 +91,14 @@ internal fun BackupPanel(booksJson: () -> String, onRestore: (String) -> Unit) {
             catch (e: Exception) { message = e.message ?: "Could not save backup." }; busy = false
         } }
     }
-    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { busy = true; scope.launch { try { preview = withContext(Dispatchers.IO) { parseBackup(context, uri) }; message = "" } catch (_: Exception) { message = "Could not read this backup. Your current library has not changed." }; busy = false } }
     }
     Text("Backup & restore", style = MaterialTheme.typography.headlineSmall)
     Text("Back up books, notes, history and chosen covers to a private file. Restore replaces this device’s library.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(enabled = !busy, onClick = { export.launch("BookGoblin-backup.json") }) { Text("Back up") }
-        OutlinedButton(enabled = !busy, onClick = { import.launch(arrayOf("application/json", "text/*")) }) { Text("Restore") }
+        OutlinedButton(enabled = !busy, onClick = { importer.launch(arrayOf("application/json", "text/*")) }) { Text("Restore") }
     }
     if (busy) Text("Working…")
     if (message.isNotBlank()) Text(message)
