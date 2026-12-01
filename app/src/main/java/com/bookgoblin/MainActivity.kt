@@ -245,18 +245,20 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
     var lookupEnabled by remember(existing?.id) { mutableStateOf(existing == null) }
     var results by remember { mutableStateOf<List<BookResult>>(emptyList()) }
     var lookupStatus by remember { mutableStateOf("") }
+    var searchMode by remember { mutableStateOf(SearchMode.All) }
+    var searchQuery by remember(existing?.id) { mutableStateOf(existing?.title ?: "") }
     var showResults by remember { mutableStateOf(false) }
     val lookupScope = rememberCoroutineScope()
     var selectedLookup by remember { mutableStateOf(0) }
     var detailStatus by remember { mutableStateOf("") }
-    LaunchedEffect(title, lookupEnabled) {
-        val query = title.trim()
+    LaunchedEffect(searchQuery, searchMode, lookupEnabled) {
+        val query = searchQuery.trim()
         results = emptyList()
         if (!lookupEnabled || query.length < 3) { lookupStatus = ""; return@LaunchedEffect }
         lookupStatus = "Searching Open Library…"
         delay(700)
         try {
-            results = withContext(Dispatchers.IO) { searchOpenLibrary(query) }
+            results = withContext(Dispatchers.IO) { searchOpenLibrary(query, searchMode) }
             showResults = true
             lookupStatus = if (results.isEmpty()) "No results found. You can enter the details yourself." else "Choose a matching book"
         } catch (_: java.io.IOException) { lookupStatus = "Search unavailable. Check your connection or enter details manually."; showResults = false }
@@ -283,8 +285,12 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onCancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; SectionTitle(if (existing == null) "Add to your hoard" else "Edit book") }
-        OutlinedTextField(title, { title = it; lookupEnabled = true; selectedLookup++; detailStatus = "" }, Modifier.fillMaxWidth(), label = { Text("Title *") }, singleLine = true)
-        Text("Titles are searched on Open Library as you type.", color = Muted, fontSize = 12.sp)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            SearchMode.entries.forEach { mode -> FilterChip(searchMode == mode, { searchMode = mode; lookupEnabled = true; selectedLookup++; detailStatus = "" }, label = { Text(mode.name) }) }
+        }
+        OutlinedTextField(searchQuery, { searchQuery = it; lookupEnabled = true; selectedLookup++; detailStatus = "" }, Modifier.fillMaxWidth(), label = { Text(if (searchMode == SearchMode.All) "Search books" else "Search by " + searchMode.name.lowercase()) }, singleLine = true)
+        Text(if (searchMode == SearchMode.Series) "Series matches depend on Open Library metadata; other related books may appear." else "Search Open Library by title, author or series.", color = Muted, fontSize = 12.sp)
+        OutlinedTextField(title, { title = it; selectedLookup++; detailStatus = "" }, Modifier.fillMaxWidth(), label = { Text("Title *") }, singleLine = true)
         if (detailStatus.isNotBlank()) Text(detailStatus, color = Muted, fontSize = 12.sp)
         if (lookupStatus.isNotBlank()) Text(lookupStatus, color = Muted, fontSize = 12.sp)
         if (showResults && results.isNotEmpty()) {
@@ -292,6 +298,7 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
                 Surface(Modifier.fillMaxWidth().clickable {
                     lookupEnabled = false
                     title = result.title
+                    searchQuery = result.title
                     author = result.author
                     if (result.pages != null && (total.isBlank() || total == "0") && type != "Audiobook") total = result.pages.toString()
                     if (result.coverUrl != null) cover = result.coverUrl
@@ -317,7 +324,7 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
                         if (result.coverUrl != null) AsyncImage(model = result.coverUrl, contentDescription = null, modifier = Modifier.width(45.dp).height(64.dp).clip(RoundedCornerShape(5.dp)), contentScale = ContentScale.Crop)
                         else Box(Modifier.width(45.dp).height(64.dp).background(Color(0xFF332115)), contentAlignment = Alignment.Center) { Icon(Icons.Default.MenuBook, null, tint = Orange) }
                         Spacer(Modifier.width(12.dp))
-                        Column { Text(result.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(listOfNotNull(result.author.takeIf { it.isNotBlank() }, result.year?.toString(), result.genres.takeIf { it.isNotBlank() }).joinToString(" · "), color = Muted, fontSize = 12.sp) }
+                        Column { Text(result.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(listOfNotNull(result.author.takeIf { it.isNotBlank() }, result.year?.toString(), result.genres.takeIf { it.isNotBlank() }, result.seriesNames.firstOrNull()).joinToString(" · "), color = Muted, fontSize = 12.sp) }
                     }
                 }
             }
