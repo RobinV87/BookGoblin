@@ -47,19 +47,22 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           if [[ "$VERIFY_ONLY" == "true" ]]; then
-            build=22
+            build=0
           else
             [[ "$TAG_NAME" =~ ^android-build-([1-9][0-9]{0,8})$ ]] || { echo '::error::Invalid tag'; exit 1; }
             build="${BASH_REMATCH[1]}"
           fi
-          (( build > 19 )) || { echo '::error::Build must exceed the published preview build 19'; exit 1; }
           gh release list --limit 1000 --json tagName > "$RUNNER_TEMP/releases.json"
-          python3 - "$build" "$RUNNER_TEMP/releases.json" <<'PY'
+          build=$(python3 - "$build" "$RUNNER_TEMP/releases.json" "$VERIFY_ONLY" <<'PY'
           import json, re, sys
           versions = [int(m.group(1)) for item in json.load(open(sys.argv[2])) if (m := re.fullmatch(r'android-build-([1-9][0-9]*)', item['tagName']))]
-          if versions and int(sys.argv[1]) <= max(versions):
+          latest = max([19] + versions)
+          build = latest + 1 if sys.argv[3] == 'true' else int(sys.argv[1])
+          if build <= latest:
               raise SystemExit('Build number must exceed every published release.')
+          print(build)
           PY
+          )
           echo "BUILD_CODE=$build" >> "$GITHUB_ENV"
       - name: Prepare signing key
         env:
