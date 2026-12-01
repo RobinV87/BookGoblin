@@ -7,7 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
 
-internal data class BookResult(val title: String, val author: String, val year: Int?, val pages: Int?, val coverUrl: String?, val genres: String, val workKey: String?)
+internal data class BookResult(val title: String, val author: String, val year: Int?, val pages: Int?, val coverUrl: String?, val genres: String, val workKey: String?, val seriesNames: List<String> = emptyList())
 internal data class SeriesInfo(val name: String, val number: Int?)
 private fun fetchJson(url: String): JSONObject {
     val connection = URL(url).openConnection() as HttpURLConnection
@@ -33,13 +33,55 @@ internal fun parseSearchResults(response: JSONObject): List<BookResult> {
         val author = if (names == null) "" else (0 until minOf(names.length(), 3)).map { names.optString(it) }.filter { it.isNotBlank() }.joinToString(", ")
         val subject = item.optJSONArray("subject")
         val genres = if (subject == null) "" else (0 until subject.length()).mapNotNull { recognizedGenres[subject.optString(it).trim().lowercase()] }.distinct().let { if (it.size > 1) it.filterNot { g -> g == "Fiction" } else it }.take(3).joinToString(", ")
-        val coverId = item.optLong("cover_i", 0); val work = item.optString("key").takeIf { it.matches(Regex("/works/OL[0-9]+W")) }
-        BookResult(title, author, item.optInt("first_publish_year", 0).takeIf { it > 0 }, item.optInt("number_of_pages_median", 0).takeIf { it > 0 }, coverId.takeIf { it > 0 }?.let { "https://covers.openlibrary.org/b/id/$it-M.jpg" }, genres, work)
+        val coverId = item.optLong("cover_i", 0); val work = item.optString("key").let { if (it.startsWith("OL")) "/works/$it" else it }.takeIf { it.matches(Regex("/works/OL[0-9]+W")) }
+        BookResult(title, author, item.optInt("first_publish_year", 0).takeIf { it > 0 }, item.optInt("number_of_pages_median", 0).takeIf { it > 0 }, coverId.takeIf { it > 0 }?.let { "https://covers.openlibrary.org/b/id/$it-M.jpg" }, genres, work, item.optJSONArray("series")?.let { values -> (0 until values.length()).mapNotNull { parseSeries(values.optString(it))?.name } } ?: emptyList())
     }
 }
-internal fun searchOpenLibrary(query: String): List<BookResult> {
-    val encoded = URLEncoder.encode(query, "UTF-8")
-    return parseSearchResults(fetchJson("https://openlibrary.org/search.json?title=$encoded&fields=key,title,author_name,first_publish_year,number_of_pages_median,cover_i,subject&limit=8"))
+internal enum class SearchMode { All, Title, Author, Series }
+private fun normalized(value: String): String = java.text.Normalizer.normalize(value, java.text.Normalizer.Form.NFKD)
+    .replace(Regex("\\p{M}+"), "").lowercase(java.util.Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+private fun withoutArticle(value: String) = value.replace(Regex("^(the|a|an) "), "")
+internal fun rankBooks(results: List<BookResult>, query: String, mode: SearchMode): List<BookResult> {
+    val q = normalized(query)
+    fun score(value: String): Int {
+        val v = normalized(value)
+        if (q.isBlank() || v.isBlank()) return 0
+        return when {
+            v == q -> 100
+            withoutArticle(v) == withoutArticle(q) -> 95
+            v.startsWith("$q ") -> 80
+            v.contains(q) -> 65
+            q.split(" ").all { it in v.split(" ") } -> 50
+            else -> 0
+        }
+    }
+    return results.distinctBy { it.workKey ?: normalized(it.title) + "|" + normalized(it.author) }
+        .sortedByDescending { book ->
+            val series = book.seriesNames.maxOfOrNull { score(it) } ?: 0
+            when (mode) {
+                SearchMode.Title -> score(book.title)
+                SearchMode.Author -> score(book.author)
+                SearchMode.Series -> series
+                SearchMode.All -> maxOf(score(book.title), score(book.author), series)
+            }
+        }
+}
+internal fun searchOpenLibrary(query: String, mode: SearchMode = SearchMode.All): List<BookResult> {
+    val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+    val phrase = query.trim().replace("\\", "\\\\").replace("\"", "\\\"")
+    val parameter = when (mode) {
+        SearchMode.All -> "q=$encoded"
+        SearchMode.Title -> "title=$encoded"
+        SearchMode.Author -> "author=$encoded"
+        SearchMode.Series -> "q=" + URLEncoder.encode("series:\"$phrase\"", "UTF-8")
+    }
+    val fields = "key,title,author_name,first_publish_year,number_of_pages_median,cover_i,subject,series"
+    fun request(p: String) = parseSearchResults(fetchJson("https://openlibrary.org/search.json?$p&fields=$fields&limit=30"))
+    val results = if (mode == SearchMode.Series) {
+        val direct = try { request(parameter) } catch (_: IOException) { emptyList() }
+        if (direct.isEmpty()) request("q=$encoded") else direct
+    } else request(parameter)
+    return rankBooks(results, query, mode)
 }
 internal fun parseSeries(value: String): SeriesInfo? {
     val text = value.trim().replace(Regex("^(His|Her) ", RegexOption.IGNORE_CASE), "")
