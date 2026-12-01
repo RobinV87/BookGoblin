@@ -1,0 +1,9 @@
+# Android updates and data
+
+The updater checks official GitHub Releases over HTTPS for non-draft, non-prerelease `android-build-N` releases with a higher Android versionCode and an uploaded APK with a GitHub SHA-256 asset digest. It shows release notes and requires the user to start the download. The downloaded digest must match GitHub's authenticated HTTPS metadata; the APK package name, version and signing certificate are compared with the installed app. A digest served from the same release is an integrity check, not an independent signature. Android's standard package installer performs signature verification and asks for user confirmation. Android may require the user to allow BookGoblin to install apps from this source. No broad storage permission or silent installation is used.
+
+The updater is manual: it does not yet send background notifications. GitHub/network failures and cancelled or interrupted downloads can be retried. No automatic downgrade is attempted. Android ordinarily rejects version downgrades; uninstalling to downgrade removes local app data. Back up the library first and verify restoration separately; the backup contains private notes and local covers and is not encrypted.
+
+Book data is a JSON array in app-private SharedPreferences; optional book fields have defaults for older records. User-selected covers live in app-private files. No database or database migrations are currently used. In-place updates should preserve these files, but fresh install, upgrade, offline, cancellation, invalid/wrong-signer APKs, restart, backup and restore need actual device testing. This project has not yet verified those scenarios on a phone for this release.
+
+Play Protect may still show installation warnings. These measures do not promise Google approval or bypass Android security.

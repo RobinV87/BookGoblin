@@ -36,7 +36,7 @@ internal fun UpdatePanelContent() {
     val app = context.applicationContext
     val scope = rememberCoroutineScope()
     val current = remember { installed(app) }
-    var available by remember { mutableStateOf<Long?>(null) }
+    var available by remember { mutableStateOf<PublicBuild?>(null) }
     var status by remember { mutableStateOf("Check GitHub for a newer signed release.") }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(false) }
@@ -65,12 +65,13 @@ internal fun UpdatePanelContent() {
                 try {
                     val version = withContext(Dispatchers.IO) { findPublicBuild(current.buildNumber()) }
                     available = version
-                    status = if (version == null) "No newer public release is available." else "Build $version is available."
+                    status = if (version == null) "No newer public release is available." else "${version.name.ifBlank { "Build ${version.version}" }} · build ${version.version} is available."
                 } catch (_: Exception) { status = "Couldn’t check GitHub. Check your connection and try again." }
                 finally { busy = false }
             }
         }) { Text("Check for updates") }
-        available?.let { version ->
+        available?.let { release ->
+            if (release.notes.isNotBlank()) Text("Release notes:\n${release.notes}")
             Button(enabled = !busy, onClick = {
                 busy = true; pending = false; status = "Downloading update…"
                 scope.launch {
@@ -79,9 +80,10 @@ internal fun UpdatePanelContent() {
                             val dir = File(app.cacheDir, "updates").apply { mkdirs() }
                             val temp = File.createTempFile("incoming-", ".apk", dir)
                             try {
-                                downloadPublicBuild(version, temp)
+                                downloadPublicBuild(release.version, temp)
+                                require(sha256(temp) == release.sha256) { "The downloaded file does not match GitHub’s release metadata." }
                                 val candidate = app.packageManager.getPackageArchiveInfo(temp.path, flags()) ?: error("Invalid APK")
-                                require(candidate.packageName == app.packageName && candidate.buildNumber() == version && candidate.buildNumber() > current.buildNumber()) { "The APK does not match the listed update." }
+                                require(candidate.packageName == app.packageName && candidate.buildNumber() == release.version && candidate.buildNumber() > current.buildNumber()) { "The APK does not match the listed update." }
                                 require(current.signers().isNotEmpty() && candidate.signers() == current.signers()) { "The update uses a different signing key. Your library is unchanged." }
                                 val staged = File(dir, "BookGoblin.apk")
                                 if (!temp.renameTo(staged)) error("Could not stage update")

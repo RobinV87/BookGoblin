@@ -31,3 +31,5 @@ Open **Updates → Backup & restore** to save a JSON backup with books, lists, r
 Use the book editor to assign favorites, comma-separated custom lists, series and series number, genre and a 1–5 star rating. Filter by list or series in My Library; Series orders books by series and number. Increasing existing progress records the increase on that day, in pages or audiobook minutes. Existing progress and new books' starting progress are not backfilled as reading history; reducing progress does not erase previous entries. Deleting a book also deletes its history. Stats show recorded activity separately from current progress.
 
 Search results include recognized Open Library subjects as genres. After choosing a result, BookGoblin checks matching editions for a series and number when available. Open Library data varies between editions; check the suggested values. Personal lists, progress, favorites and ratings remain yours to fill in.
+
+Release design and migration details: [Android release](docs/ANDROID_RELEASE.md) and [Android updates](docs/ANDROID_UPDATES.md).
