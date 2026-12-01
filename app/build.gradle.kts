@@ -9,8 +9,8 @@ val releaseName = providers.gradleProperty("bookGoblinVersionName").orElse("0.1"
 val releaseStore = providers.environmentVariable("BOOKGOBLIN_RELEASE_KEYSTORE")
 android {
     namespace = "com.bookgoblin"
-    compileSdk = 35
-    defaultConfig { applicationId = "com.bookgoblin"; minSdk = 26; targetSdk = 35; versionCode = buildNumber.get(); versionName = releaseName.get() }
+    compileSdk = 37
+    defaultConfig { applicationId = "com.bookgoblin"; minSdk = 26; targetSdk = 37; versionCode = buildNumber.get(); versionName = releaseName.get() }
     signingConfigs {
         create("production") {
             releaseStore.orNull?.let { storeFile = file(it) }
