@@ -22,7 +22,7 @@ Install the first signed prerelease from GitHub Releases. An older APK built wit
 
 ## Book lookup and covers
 
-In Add Book, enter at least three characters of a title to search Open Library. Select a result to fill title and author, a representative page count (when available), and a cover. Open Library results may combine editions, so page counts and covers can differ from your copy; edit the fields as needed. Your search title is sent to Open Library. Covers are loaded from Open Library over the internet and cached by the image loader; they may not be available offline. You can choose your own cover image instead. Existing local covers and books still work without internet.
+In Add Book, enter at least three characters of a title to search Open Library. Select a result to fill title and author, a representative page count (when available), and a cover. Open Library results may combine editions, so page counts and covers can differ from your copy; edit the fields as needed. Your search title is sent to Open Library. Covers are downloaded from Open Library the first time and kept in an up-to-150 MB image cache for faster repeat viewing. Cached covers can be shown offline, but Android may clear cached data and older entries are removed as the cache fills. Chosen cover photos remain in private app storage. You can choose your own cover image instead. Existing local covers and books still work without internet.
 
 ## Library backup and reading history
 
