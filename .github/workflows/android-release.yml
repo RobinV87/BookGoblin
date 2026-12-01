@@ -47,7 +47,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           if [[ "$VERIFY_ONLY" == "true" ]]; then
-            build=20
+            build=22
           else
             [[ "$TAG_NAME" =~ ^android-build-([1-9][0-9]{0,8})$ ]] || { echo '::error::Invalid tag'; exit 1; }
             build="${BASH_REMATCH[1]}"
