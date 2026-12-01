@@ -73,8 +73,8 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
     BackHandler(enabled = screen == "Edit" || screen == "Detail") { screen = if (screen == "Edit" && book != null) "Detail" else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
         if (screen !in listOf("Edit", "Detail")) NavigationBar(containerColor = Color(0xFF161616)) {
-            listOf("Home", "Library", "Add", "Stats").forEach { tab ->
-                val icon = when (tab) { "Home" -> Icons.Default.Home; "Library" -> Icons.Default.MenuBook; "Add" -> Icons.Default.AddCircle; else -> Icons.Default.BarChart }
+            listOf("Home", "Library", "Add", "Stats", "Updates").forEach { tab ->
+                val icon = when (tab) { "Home" -> Icons.Default.Home; "Library" -> Icons.Default.MenuBook; "Add" -> Icons.Default.AddCircle; "Updates" -> Icons.Default.SystemUpdate; else -> Icons.Default.BarChart }
                 NavigationBarItem(selected = screen == tab, onClick = { if (tab == "Add") { selected = null; screen = "Edit" } else screen = tab }, icon = { Icon(icon, contentDescription = null) }, label = { Text(tab) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Orange, selectedTextColor = Orange, indicatorColor = Panel))
             }
         }
@@ -106,6 +106,7 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
                     Stat("In your library", books.size.toString()); Stat("Currently reading", books.count { it.status == "Reading" }.toString()); Stat("Finished", books.count { it.status == "Finished" }.toString()); Stat("Pages logged", books.filter { it.type != "Audiobook" }.sumOf { it.progress }.toString())
                     Text("Progress is based on the current values in your library.", color = Muted, fontSize = 13.sp)
                 }
+                "Updates" -> UpdateScreen()
                 "Detail" -> if (book != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = { screen = "Library" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; Spacer(Modifier.weight(1f)); IconButton(onClick = { screen = "Edit" }) { Icon(Icons.Default.Edit, "Edit") }; IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") } }
                     Cover(book, Modifier.fillMaxWidth().height(135.dp)); Text(book.title, fontSize = 28.sp, fontWeight = FontWeight.Bold); Text(book.author.ifBlank { "Unknown author" }, color = Muted); Text("${book.type}  •  ${book.status}", color = Orange)

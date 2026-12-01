@@ -3,10 +3,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+val buildNumber = providers.gradleProperty("bookGoblinBuildNumber").map(String::toInt).orElse(1)
+val updateKey = providers.environmentVariable("BOOKGOBLIN_UPDATE_KEYSTORE")
 android {
     namespace = "com.bookgoblin"
     compileSdk = 35
-    defaultConfig { applicationId = "com.bookgoblin"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "0.1" }
+    defaultConfig { applicationId = "com.bookgoblin"; minSdk = 26; targetSdk = 35; versionCode = buildNumber.get(); versionName = "0.1" }
+    updateKey.orNull?.let { signingConfigs.getByName("debug").storeFile = file(it) }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }

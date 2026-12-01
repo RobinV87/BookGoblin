@@ -1,21 +1,74 @@
 name: Android build
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a signed Android prerelease
+        type: boolean
+        default: false
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :app:assembleDebug :app:testDebugUnitTest
+      - name: Configure stable signing
+        id: signing
+        env:
+          UPDATE_KEY: ${{ secrets.BOOKGOBLIN_ANDROID_KEYSTORE_BASE64 }}
+          PUBLISH: ${{ inputs.publish_release }}
+        run: |
+          if [[ -z "$UPDATE_KEY" ]]; then
+            if [[ "$PUBLISH" == "true" ]]; then
+              echo '::error::Set BOOKGOBLIN_ANDROID_KEYSTORE_BASE64 before publishing.'
+              exit 1
+            fi
+            echo 'artifact=BookGoblin-debug' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          key_path="$RUNNER_TEMP/bookgoblin-update.keystore"
+          umask 077
+          printf '%s' "$UPDATE_KEY" | base64 --decode > "$key_path"
+          test -s "$key_path"
+          echo "BOOKGOBLIN_UPDATE_KEYSTORE=$key_path" >> "$GITHUB_ENV"
+          echo "artifact=BookGoblin-update-$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_OUTPUT"
+      - name: Build and test
+        run: ./gradlew "-PbookGoblinBuildNumber=$((GITHUB_RUN_NUMBER + 1))" :app:assembleDebug :app:testDebugUnitTest
       - uses: actions/upload-artifact@v4
         with:
-          name: BookGoblin-debug
+          name: ${{ steps.signing.outputs.artifact }}
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/bookgoblin-update.keystore"
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: BookGoblin-update-*
+          merge-multiple: true
+      - name: Publish signed Android prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          build=$((GITHUB_RUN_NUMBER + 1))
+          mv app-debug.apk BookGoblin-Android.apk
+          gh release create "android-build-$build" BookGoblin-Android.apk --target "$TARGET_SHA" --prerelease --title "BookGoblin · build $build" --notes "BookGoblin Android preview."

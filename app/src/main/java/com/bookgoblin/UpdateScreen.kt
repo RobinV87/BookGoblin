@@ -1,0 +1,100 @@
+package com.bookgoblin
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+@Suppress("DEPRECATION")
+private fun flags() = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+@Suppress("DEPRECATION")
+private fun PackageInfo.buildNumber() = if (Build.VERSION.SDK_INT >= 28) longVersionCode else versionCode.toLong()
+@Suppress("DEPRECATION")
+private fun PackageInfo.signers() = (if (Build.VERSION.SDK_INT >= 28) signingInfo?.apkContentsSigners else signatures).orEmpty().map { it.toCharsString() }.toSet()
+@Suppress("DEPRECATION")
+private fun installed(context: Context) = context.packageManager.getPackageInfo(context.packageName, flags())
+
+@Composable
+internal fun UpdateScreen() {
+    val context = LocalContext.current
+    val app = context.applicationContext
+    val scope = rememberCoroutineScope()
+    val current = remember { installed(app) }
+    var available by remember { mutableStateOf<Long?>(null) }
+    var status by remember { mutableStateOf("Check GitHub for a newer signed release.") }
+    var busy by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf(false) }
+    fun install() {
+        val file = File(app.cacheDir, "updates/BookGoblin.apk")
+        if (!file.isFile) { pending = false; status = "Please download the update again."; return }
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            status = "Allow installs from BookGoblin in Android settings, then return and tap Install update."
+            runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))) }
+                .onFailure { status = "Allow BookGoblin to install unknown apps in Android settings, then return here." }
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(app, "${app.packageName}.updates", file)
+            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }.onSuccess { status = "Confirm the update in Android’s installer." }.onFailure { status = "Could not open Android’s installer." }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Spacer(Modifier.height(8.dp))
+        Text("App updates", style = MaterialTheme.typography.headlineSmall)
+        Text("Installed version ${current.versionName} · build ${current.buildNumber()}")
+        Text("Checks public BookGoblin releases on GitHub. Your library stays on this device when a compatible update is installed.")
+        Button(enabled = !busy, onClick = {
+            busy = true; available = null; pending = false; status = "Checking for updates…"
+            scope.launch {
+                try {
+                    val version = withContext(Dispatchers.IO) { findPublicBuild(current.buildNumber()) }
+                    available = version
+                    status = if (version == null) "No newer public release is available." else "Build $version is available."
+                } catch (_: Exception) { status = "Couldn’t check GitHub. Check your connection and try again." }
+                finally { busy = false }
+            }
+        }) { Text("Check for updates") }
+        available?.let { version ->
+            Button(enabled = !busy, onClick = {
+                busy = true; pending = false; status = "Downloading update…"
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val dir = File(app.cacheDir, "updates").apply { mkdirs() }
+                            val temp = File.createTempFile("incoming-", ".apk", dir)
+                            try {
+                                downloadPublicBuild(version, temp)
+                                val candidate = app.packageManager.getPackageArchiveInfo(temp.path, flags()) ?: error("Invalid APK")
+                                require(candidate.packageName == app.packageName && candidate.buildNumber() == version && candidate.buildNumber() > current.buildNumber()) { "The APK does not match the listed update." }
+                                require(current.signers().isNotEmpty() && candidate.signers() == current.signers()) { "The update uses a different signing key. Your library is unchanged." }
+                                val staged = File(dir, "BookGoblin.apk")
+                                if (!temp.renameTo(staged)) error("Could not stage update")
+                            } finally { temp.delete() }
+                        }
+                        pending = true; install()
+                    } catch (e: Exception) { status = e.message?.takeIf { it.startsWith("The ") } ?: "Couldn’t download or verify the update. Try again." }
+                    finally { busy = false }
+                }
+            }) { Text("Download & install") }
+        }
+        if (pending) OutlinedButton(enabled = !busy, onClick = { install() }) { Text("Install update") }
+        Text(status)
+        Text("Updates are installed only after you confirm them in Android. A repository update needs a published, consistently signed Android release before it appears here.", style = MaterialTheme.typography.bodySmall)
+    }
+}
