@@ -332,6 +332,12 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
     var seriesNumber by remember(existing?.id) { mutableStateOf(existing?.seriesNumber?.takeIf { it > 0 }?.toString() ?: "") }
     var workKey by remember(existing?.id) { mutableStateOf(existing?.workKey ?: suggestion?.workKey ?: "") }
     var description by remember(existing?.id) { mutableStateOf(existing?.description ?: "") }
+    LaunchedEffect(workKey) {
+        if (workKey.isNotBlank() && description.isBlank()) {
+            try { val details = withContext(Dispatchers.IO) { loadWork(workKey, "", "") }; if (description.isBlank()) description = details?.description ?: "" }
+            catch (_: java.io.IOException) {} catch (_: org.json.JSONException) {}
+        }
+    }
     var year by remember(existing?.id) { mutableStateOf(existing?.year?.takeIf { it > 0 }?.toString() ?: suggestion?.year?.takeIf { it > 0 }?.toString() ?: "") }
     var genre by remember(existing?.id) { mutableStateOf(existing?.genre ?: suggestion?.genres ?: "") }
     var rating by remember(existing?.id) { mutableIntStateOf(existing?.rating ?: 0) }
@@ -473,7 +479,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
         try { profile = withContext(Dispatchers.IO) { loadAuthor(name) } }
         catch (_: java.io.IOException) {} catch (_: org.json.JSONException) {}
     }
-    LaunchedEffect(name, page, retry) {
+    LaunchedEffect(name, profile?.key, page, retry) {
         busy = true
         try {
             val found = withContext(Dispatchers.IO) { authorWorks(name, profile?.key, page) }
