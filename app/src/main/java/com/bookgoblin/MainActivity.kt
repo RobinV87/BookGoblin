@@ -104,6 +104,18 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
         val next = if (previous != null) books.map { if (it.id == b.id) updated else it } else books + updated
         persist(next); books = next; selected = b.id; screen = "Detail"
     }
+    val coverContext = LocalContext.current.applicationContext
+    val remoteCovers = books.map { it.id to it.cover }.filter { it.second.startsWith("https://covers.openlibrary.org/") }
+    LaunchedEffect(remoteCovers) {
+        for ((id, url) in remoteCovers) {
+            val local = withContext(Dispatchers.IO) { CoverStorage.download(coverContext, url) } ?: continue
+            if (books.any { it.id == id && it.cover == url }) {
+                val next = books.map { if (it.id == id && it.cover == url) it.copy(cover = local) else it }
+                persist(next)
+                books = next
+            }
+        }
+    }
     val book = books.find { it.id == selected }
     BackHandler(enabled = screen == "Edit" || screen == "Detail") { screen = if (screen == "Edit" && book != null) "Detail" else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
