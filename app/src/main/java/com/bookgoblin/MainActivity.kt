@@ -1,6 +1,10 @@
 package com.bookgoblin
 
 import android.os.Bundle
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -153,9 +157,10 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
 @Composable private fun Empty(s: String) { Text(s, color = Muted, modifier = Modifier.padding(vertical = 24.dp)) }
 @Composable private fun Stat(label: String, value: String) { Surface(shape = RoundedCornerShape(14.dp), color = Panel, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color(0xFF39332E))) { Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(label); Text(value, color = Orange, fontWeight = FontWeight.Bold) } } }
 @Composable private fun Cover(b: Book, modifier: Modifier = Modifier) {
-    val bitmap = remember(b.cover) { if (b.cover.isNotBlank()) BitmapFactory.decodeFile(b.cover)?.asImageBitmap() else null }
+    val bitmap = remember(b.cover) { if (b.cover.isNotBlank() && !b.cover.startsWith("https://")) BitmapFactory.decodeFile(b.cover)?.asImageBitmap() else null }
     Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF63381B), Color(0xFF23170F), Color(0xFF16110D))), RoundedCornerShape(8.dp)).border(1.dp, Color(0xFF68442C), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-        if (bitmap != null) Image(bitmap, contentDescription = "Cover of ${b.title}", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
+        if (b.cover.startsWith("https://covers.openlibrary.org/")) AsyncImage(model = b.cover, contentDescription = "Cover of ${b.title}", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
+        else if (bitmap != null) Image(bitmap, contentDescription = "Cover of ${b.title}", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
         else Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Icon(if (b.type == "Audiobook") Icons.Default.Headphones else Icons.Default.MenuBook, contentDescription = null, tint = Orange, modifier = Modifier.size(28.dp)); Spacer(Modifier.height(8.dp)); Text(b.title, color = Color(0xFFFFD4A2), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
     }
 }
@@ -171,6 +176,23 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
     var total by remember(existing?.id) { mutableStateOf(existing?.total?.takeIf { it > 0 }?.toString() ?: "") }
     var notes by remember(existing?.id) { mutableStateOf(existing?.notes ?: "") }
     var error by remember { mutableStateOf("") }
+    var lookupEnabled by remember(existing?.id) { mutableStateOf(existing == null) }
+    var results by remember { mutableStateOf<List<BookResult>>(emptyList()) }
+    var lookupStatus by remember { mutableStateOf("") }
+    var showResults by remember { mutableStateOf(false) }
+    LaunchedEffect(title, lookupEnabled) {
+        val query = title.trim()
+        results = emptyList()
+        if (!lookupEnabled || query.length < 3) { lookupStatus = ""; return@LaunchedEffect }
+        lookupStatus = "Searching Open Library…"
+        delay(700)
+        try {
+            results = withContext(Dispatchers.IO) { searchOpenLibrary(query) }
+            showResults = true
+            lookupStatus = if (results.isEmpty()) "No results found. You can enter the details yourself." else "Choose a matching book"
+        } catch (_: java.io.IOException) { lookupStatus = "Search unavailable. Check your connection or enter details manually."; showResults = false }
+        catch (_: org.json.JSONException) { lookupStatus = "Couldn’t read the search results. You can enter details manually."; showResults = false }
+    }
     var cover by remember(existing?.id) { mutableStateOf(existing?.cover ?: "") }
     val context = LocalContext.current
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -192,7 +214,30 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onCancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; SectionTitle(if (existing == null) "Add to your hoard" else "Edit book") }
-        OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title *") }, singleLine = true)
+        OutlinedTextField(title, { title = it; lookupEnabled = true }, Modifier.fillMaxWidth(), label = { Text("Title *") }, singleLine = true)
+        Text("Titles are searched on Open Library as you type.", color = Muted, fontSize = 12.sp)
+        if (lookupStatus.isNotBlank()) Text(lookupStatus, color = Muted, fontSize = 12.sp)
+        if (showResults && results.isNotEmpty()) {
+            results.forEach { result ->
+                Surface(Modifier.fillMaxWidth().clickable {
+                    lookupEnabled = false
+                    title = result.title
+                    author = result.author
+                    if (result.pages != null && (total.isBlank() || total == "0") && type != "Audiobook") total = result.pages.toString()
+                    if (result.coverUrl != null) cover = result.coverUrl
+                    showResults = false
+                    lookupStatus = "Details added from Open Library. You can edit them below."
+                }, shape = RoundedCornerShape(10.dp), color = Panel, border = BorderStroke(1.dp, Color(0xFF40372F))) {
+                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (result.coverUrl != null) AsyncImage(model = result.coverUrl, contentDescription = null, modifier = Modifier.width(45.dp).height(64.dp).clip(RoundedCornerShape(5.dp)), contentScale = ContentScale.Crop)
+                        else Box(Modifier.width(45.dp).height(64.dp).background(Color(0xFF332115)), contentAlignment = Alignment.Center) { Icon(Icons.Default.MenuBook, null, tint = Orange) }
+                        Spacer(Modifier.width(12.dp))
+                        Column { Text(result.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(listOfNotNull(result.author.takeIf { it.isNotBlank() }, result.year?.toString()).joinToString(" · "), color = Muted, fontSize = 12.sp) }
+                    }
+                }
+            }
+            TextButton(onClick = { showResults = false; lookupEnabled = false; lookupStatus = "" }) { Text("Enter details manually") }
+        }
         OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth(), label = { Text("Author") }, singleLine = true)
         OutlinedButton(onClick = { pickCover.launch("image/*") }) { Icon(Icons.Default.AddPhotoAlternate, null); Spacer(Modifier.width(8.dp)); Text(if (cover.isBlank()) "Add cover image" else "Change cover image") }
         if (cover.isNotBlank()) Text("Cover selected", color = Muted, fontSize = 12.sp)
