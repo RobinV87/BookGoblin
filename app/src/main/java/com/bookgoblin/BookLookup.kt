@@ -136,3 +136,43 @@ internal fun authorWorks(name: String, key: String?, page: Int): List<BookResult
     val fields = "key,title,author_name,first_publish_year,number_of_pages_median,cover_i,subject,series"
     return parseSearchResults(fetchJson("https://openlibrary.org/search.json?$query&fields=$fields&limit=30&page=$page"))
 }
+
+internal data class EditionCover(val id: Long, val publisher: String, val date: String, val language: String, val isbn: String) {
+    val thumbnail get() = "https://covers.openlibrary.org/b/id/$id-S.jpg?default=false"
+    val image get() = "https://covers.openlibrary.org/b/id/$id-M.jpg?default=false"
+}
+internal data class CoverPage(val covers: List<EditionCover>, val nextOffset: Int?)
+internal fun editionCovers(key: String, title: String, author: String, offset: Int): CoverPage {
+    val work = key.takeIf { it.matches(Regex("/works/OL[0-9]+W")) }
+        ?: searchOpenLibrary(title, SearchMode.Title).firstOrNull { normalized(it.title)==normalized(title) && normalized(it.author)==normalized(author) }?.workKey
+        ?: return CoverPage(emptyList(),null)
+    val response=fetchJson("https://openlibrary.org$work/editions.json?limit=20&offset=$offset")
+    val rows=response.optJSONArray("entries") ?: return CoverPage(emptyList(),null)
+    fun first(o: JSONObject, field: String) = o.optJSONArray(field)?.optString(0).orEmpty()
+    val covers=(0 until rows.length()).flatMap { i ->
+        val e=rows.getJSONObject(i); val ids=e.optJSONArray("covers")
+        if(ids==null) emptyList() else (0 until ids.length()).mapNotNull { j ->
+            val id=ids.optLong(j); if(id<=0) null else EditionCover(id,first(e,"publishers"),e.optString("publish_date"),e.optJSONArray("languages")?.optJSONObject(0)?.optString("key")?.substringAfterLast('/').orEmpty(),first(e,"isbn_13").ifBlank { first(e,"isbn_10") })
+        }
+    }.distinctBy { it.id }
+    val next=offset+rows.length()
+    return CoverPage(covers,next.takeIf { rows.length()==20 && next<response.optInt("size",Int.MAX_VALUE) })
+}
+
+internal fun validIsbn(raw: String): String? {
+    val s=raw.replace("-","").replace(" ","").uppercase()
+    if(s.matches(Regex("[0-9]{13}")) && (s.startsWith("978")||s.startsWith("979")) && s.mapIndexed{i,c->c.digitToInt()*if(i%2==0)1 else 3}.sum()%10==0)return s
+    if(s.matches(Regex("[0-9]{9}[0-9X]")) && s.mapIndexed{i,c->(if(c=='X')10 else c.digitToInt())*(10-i)}.sum()%11==0)return s
+    return null
+}
+internal fun lookupIsbn(raw: String): BookResult? {
+    val isbn=validIsbn(raw) ?: return null
+    val e=fetchJson("https://openlibrary.org/isbn/$isbn.json")
+    val title=e.optString("title").takeIf{it.isNotBlank()} ?: return null
+    val work=e.optJSONArray("works")?.optJSONObject(0)?.optString("key")?.takeIf{it.matches(Regex("/works/OL[0-9]+W"))}
+    val w=work?.let{fetchJson("https://openlibrary.org$it.json")}
+    val authors=e.optJSONArray("authors") ?: w?.optJSONArray("authors")
+    val names=if(authors==null) "" else (0 until minOf(authors.length(),3)).mapNotNull{i->val a=authors.optJSONObject(i);val key=(a?.optJSONObject("author") ?: a)?.optString("key")?.takeIf{it.matches(Regex("/authors/OL[0-9]+A"))};key?.let{fetchJson("https://openlibrary.org$it.json").optString("name")}}.joinToString(", ")
+    val cover=e.optJSONArray("covers")?.optLong(0)?.takeIf{it>0}
+    return BookResult(title,names,Regex("[0-9]{4}").find(e.optString("publish_date"))?.value?.toIntOrNull(),e.optInt("number_of_pages").takeIf{it>0},cover?.let{"https://covers.openlibrary.org/b/id/$it-M.jpg"} ?: "https://covers.openlibrary.org/b/isbn/$isbn-M.jpg?default=false","",work)
+}
