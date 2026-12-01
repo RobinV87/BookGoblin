@@ -7,9 +7,6 @@ val buildNumber = providers.gradleProperty("bookGoblinBuildNumber").map(String::
 val updateKey = providers.environmentVariable("BOOKGOBLIN_UPDATE_KEYSTORE")
 val releaseName = providers.gradleProperty("bookGoblinVersionName").orElse("0.1")
 val releaseStore = providers.environmentVariable("BOOKGOBLIN_RELEASE_KEYSTORE")
-val releaseStorePassword = providers.environmentVariable("BOOKGOBLIN_RELEASE_STORE_PASSWORD")
-val releaseAlias = providers.environmentVariable("BOOKGOBLIN_RELEASE_KEY_ALIAS")
-val releaseKeyPassword = providers.environmentVariable("BOOKGOBLIN_RELEASE_KEY_PASSWORD")
 android {
     namespace = "com.bookgoblin"
     compileSdk = 35
@@ -17,9 +14,11 @@ android {
     signingConfigs {
         create("production") {
             releaseStore.orNull?.let { storeFile = file(it) }
-            storePassword = releaseStorePassword.orNull
-            keyAlias = releaseAlias.orNull
-            keyPassword = releaseKeyPassword.orNull
+            // The existing unique BookGoblin key was created with Android's debug signing defaults.
+            // Reuse those defaults for certificate continuity, not the default debug keystore.
+            storePassword = signingConfigs.getByName("debug").storePassword
+            keyAlias = signingConfigs.getByName("debug").keyAlias
+            keyPassword = signingConfigs.getByName("debug").keyPassword
         }
     }
     buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("production"); isDebuggable = false } }

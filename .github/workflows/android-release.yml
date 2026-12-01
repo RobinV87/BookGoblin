@@ -1,6 +1,11 @@
 name: Validate and release Android
 on:
   pull_request:
+  workflow_call:
+    inputs:
+      verify_only:
+        type: boolean
+        required: true
   push:
     tags: ['android-build-*']
 permissions:
@@ -21,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
       - run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/android-build-')
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/android-build-')) || (github.event_name == 'workflow_dispatch' && inputs.verify_only)
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -37,11 +42,16 @@ jobs:
       - name: Validate release version
         env:
           TAG_NAME: ${{ github.ref_name }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          [[ "$TAG_NAME" =~ ^android-build-([1-9][0-9]{0,8})$ ]] || { echo '::error::Invalid tag'; exit 1; }
-          build="${BASH_REMATCH[1]}"
+          if [[ "$VERIFY_ONLY" == "true" ]]; then
+            build=20
+          else
+            [[ "$TAG_NAME" =~ ^android-build-([1-9][0-9]{0,8})$ ]] || { echo '::error::Invalid tag'; exit 1; }
+            build="${BASH_REMATCH[1]}"
+          fi
           (( build > 19 )) || { echo '::error::Build must exceed the published preview build 19'; exit 1; }
           gh release list --limit 1000 --json tagName > "$RUNNER_TEMP/releases.json"
           python3 - "$build" "$RUNNER_TEMP/releases.json" <<'PY'
@@ -54,20 +64,13 @@ jobs:
       - name: Prepare signing key
         env:
           KEYSTORE_B64: ${{ secrets.BOOKGOBLIN_ANDROID_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.BOOKGOBLIN_RELEASE_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.BOOKGOBLIN_RELEASE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.BOOKGOBLIN_RELEASE_KEY_PASSWORD }}
         run: |
-          test -n "$KEYSTORE_B64" && test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD" || { echo '::error::Missing release signing secrets'; exit 1; }
+          test -n "$KEYSTORE_B64" || { echo '::error::Missing release signing secrets'; exit 1; }
           umask 077
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/bookgoblin.keystore"
           test -s "$RUNNER_TEMP/bookgoblin.keystore"
           echo "BOOKGOBLIN_RELEASE_KEYSTORE=$RUNNER_TEMP/bookgoblin.keystore" >> "$GITHUB_ENV"
       - name: Build signed release
-        env:
-          BOOKGOBLIN_RELEASE_STORE_PASSWORD: ${{ secrets.BOOKGOBLIN_RELEASE_STORE_PASSWORD }}
-          BOOKGOBLIN_RELEASE_KEY_ALIAS: ${{ secrets.BOOKGOBLIN_RELEASE_KEY_ALIAS }}
-          BOOKGOBLIN_RELEASE_KEY_PASSWORD: ${{ secrets.BOOKGOBLIN_RELEASE_KEY_PASSWORD }}
         run: ./gradlew "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
       - name: Verify package and installed certificate continuity
         env:
@@ -91,7 +94,17 @@ jobs:
           if "$tools/aapt" dump badging "$apk" | grep -q '^application-debuggable'; then echo '::error::Release is debuggable'; exit 1; fi
           cp "$apk" BookGoblin-Android.apk
           sha256sum BookGoblin-Android.apk > BookGoblin-Android.apk.sha256
+      - name: Save verification APK
+        if: inputs.verify_only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: BookGoblin-release-verification
+          path: |
+            BookGoblin-Android.apk
+            BookGoblin-Android.apk.sha256
+          if-no-files-found: error
       - name: Publish stable release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
