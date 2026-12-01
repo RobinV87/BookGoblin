@@ -4,6 +4,7 @@ import android.os.Bundle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -229,6 +230,9 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
     var results by remember { mutableStateOf<List<BookResult>>(emptyList()) }
     var lookupStatus by remember { mutableStateOf("") }
     var showResults by remember { mutableStateOf(false) }
+    val lookupScope = rememberCoroutineScope()
+    var selectedLookup by remember { mutableStateOf(0) }
+    var detailStatus by remember { mutableStateOf("") }
     LaunchedEffect(title, lookupEnabled) {
         val query = title.trim()
         results = emptyList()
@@ -263,8 +267,9 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onCancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; SectionTitle(if (existing == null) "Add to your hoard" else "Edit book") }
-        OutlinedTextField(title, { title = it; lookupEnabled = true }, Modifier.fillMaxWidth(), label = { Text("Title *") }, singleLine = true)
+        OutlinedTextField(title, { title = it; lookupEnabled = true; selectedLookup++; detailStatus = "" }, Modifier.fillMaxWidth(), label = { Text("Title *") }, singleLine = true)
         Text("Titles are searched on Open Library as you type.", color = Muted, fontSize = 12.sp)
+        if (detailStatus.isNotBlank()) Text(detailStatus, color = Muted, fontSize = 12.sp)
         if (lookupStatus.isNotBlank()) Text(lookupStatus, color = Muted, fontSize = 12.sp)
         if (showResults && results.isNotEmpty()) {
             results.forEach { result ->
@@ -274,6 +279,21 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
                     author = result.author
                     if (result.pages != null && (total.isBlank() || total == "0") && type != "Audiobook") total = result.pages.toString()
                     if (result.coverUrl != null) cover = result.coverUrl
+                    if (genre.isBlank() && result.genres.isNotBlank()) genre = result.genres
+                    val lookupId = ++selectedLookup
+                    if (result.workKey != null && series.isBlank()) {
+                        detailStatus = "Looking for series information…"
+                        lookupScope.launch {
+                            val found = try { withContext(Dispatchers.IO) { findSeries(result) } } catch (_: Exception) { null }
+                            if (lookupId == selectedLookup && title == result.title) {
+                                if (found != null && series.isBlank()) {
+                                    series = found.name
+                                    if (seriesNumber.isBlank() && found.number != null) seriesNumber = found.number.toString()
+                                    detailStatus = "Series suggested by Open Library; check the edition."
+                                } else detailStatus = if (found == null) "No series details found; you can add them manually." else ""
+                            }
+                        }
+                    } else detailStatus = "Details from Open Library; check they match your edition."
                     showResults = false
                     lookupStatus = "Details added from Open Library. You can edit them below."
                 }, shape = RoundedCornerShape(10.dp), color = Panel, border = BorderStroke(1.dp, Color(0xFF40372F))) {
@@ -281,7 +301,7 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
                         if (result.coverUrl != null) AsyncImage(model = result.coverUrl, contentDescription = null, modifier = Modifier.width(45.dp).height(64.dp).clip(RoundedCornerShape(5.dp)), contentScale = ContentScale.Crop)
                         else Box(Modifier.width(45.dp).height(64.dp).background(Color(0xFF332115)), contentAlignment = Alignment.Center) { Icon(Icons.Default.MenuBook, null, tint = Orange) }
                         Spacer(Modifier.width(12.dp))
-                        Column { Text(result.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(listOfNotNull(result.author.takeIf { it.isNotBlank() }, result.year?.toString()).joinToString(" · "), color = Muted, fontSize = 12.sp) }
+                        Column { Text(result.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(listOfNotNull(result.author.takeIf { it.isNotBlank() }, result.year?.toString(), result.genres.takeIf { it.isNotBlank() }).joinToString(" · "), color = Muted, fontSize = 12.sp) }
                     }
                 }
             }
@@ -304,7 +324,7 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
         Row { (1..5).forEach { n -> IconButton(onClick = { rating = if (rating == n) 0 else n }) { Icon(if (n <= rating) Icons.Default.Star else Icons.Default.StarBorder, "$n stars", tint = Orange) } } }
         OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notes") }, minLines = 3)
         if (error.isNotBlank()) Text(error, color = Color(0xFFFFAA80))
-        Button(onClick = {
+        Button(enabled = detailStatus != "Looking for series information…", onClick = {
             val p = progress.toIntOrNull(); val t = if (total.isBlank()) 0 else total.toIntOrNull(); val sn = if (seriesNumber.isBlank()) 0 else seriesNumber.toIntOrNull()
             error = when { title.isBlank() -> "Please enter a title."; p == null || p < 0 || t == null || t < 0 -> "Enter valid non-negative whole numbers."; sn == null || sn < 0 -> "Enter a valid series number."; t > 0 && p > t -> "Progress cannot exceed the total."; else -> "" }
             if (error.isEmpty() && p != null && t != null && sn != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover, series.trim(), sn, genre.trim(), rating, favorite, lists.trim(), existing?.history ?: emptyList()))
