@@ -58,12 +58,12 @@ private data class ReadingEntry(val date: String, val amount: Int, val unit: Str
     fun json() = JSONObject().put("date", date).put("amount", amount).put("unit", unit)
     companion object { fun read(o: JSONObject) = ReadingEntry(o.getString("date"), o.getInt("amount"), o.getString("unit")) }
 }
-private data class Book(val id: String = UUID.randomUUID().toString(), val title: String, val author: String, val type: String, val status: String, val progress: Int, val total: Int, val notes: String, val cover: String = "", val series: String = "", val seriesNumber: Int = 0, val genre: String = "", val rating: Int = 0, val favorite: Boolean = false, val lists: String = "", val history: List<ReadingEntry> = emptyList()) {
-    fun json() = JSONObject().put("id", id).put("title", title).put("author", author).put("type", type).put("status", status).put("progress", progress).put("total", total).put("notes", notes).put("cover", cover).put("series", series).put("seriesNumber", seriesNumber).put("genre", genre).put("rating", rating).put("favorite", favorite).put("lists", lists).put("history", JSONArray().apply { history.forEach { put(it.json()) } })
+private data class Book(val id: String = UUID.randomUUID().toString(), val title: String, val author: String, val type: String, val status: String, val progress: Int, val total: Int, val notes: String, val cover: String = "", val series: String = "", val seriesNumber: Int = 0, val genre: String = "", val rating: Int = 0, val favorite: Boolean = false, val lists: String = "", val history: List<ReadingEntry> = emptyList(), val year: Int = 0) {
+    fun json() = JSONObject().put("id", id).put("title", title).put("author", author).put("type", type).put("status", status).put("progress", progress).put("total", total).put("notes", notes).put("cover", cover).put("series", series).put("seriesNumber", seriesNumber).put("genre", genre).put("rating", rating).put("favorite", favorite).put("lists", lists).put("year", year).put("history", JSONArray().apply { history.forEach { put(it.json()) } })
     companion object {
         fun read(o: JSONObject): Book {
             val entries = o.optJSONArray("history") ?: JSONArray()
-            return Book(o.getString("id"), o.getString("title"), o.optString("author"), o.optString("type", "Book"), o.optString("status", "Want to read"), o.optInt("progress"), o.optInt("total"), o.optString("notes"), o.optString("cover"), o.optString("series"), o.optInt("seriesNumber"), o.optString("genre"), o.optInt("rating"), o.optBoolean("favorite"), o.optString("lists"), List(entries.length()) { ReadingEntry.read(entries.getJSONObject(it)) })
+            return Book(o.getString("id"), o.getString("title"), o.optString("author"), o.optString("type", "Book"), o.optString("status", "Want to read"), o.optInt("progress"), o.optInt("total"), o.optString("notes"), o.optString("cover"), o.optString("series"), o.optInt("seriesNumber"), o.optString("genre"), o.optInt("rating"), o.optBoolean("favorite"), o.optString("lists"), List(entries.length()) { ReadingEntry.read(entries.getJSONObject(it)) }, o.optInt("year").coerceIn(0, 9999))
         }
     }
 }
@@ -106,6 +106,15 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
     var filter by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
     var listFilter by remember { mutableStateOf("All lists") }
+    var authorFilter by remember { mutableStateOf("Any") }
+    var genreFilter by remember { mutableStateOf("Any") }
+    var yearFilter by remember { mutableStateOf("Any") }
+    var statusFilter by remember { mutableStateOf("Any") }
+    var seriesFilter by remember { mutableStateOf("Any") }
+    var ratingFilter by remember { mutableStateOf("Any") }
+    var sort by remember { mutableStateOf("Recently added") }
+    var filtersOpen by remember { mutableStateOf(false) }
+    fun clearFilters() { filter = "All"; listFilter = "All lists"; authorFilter = "Any"; genreFilter = "Any"; yearFilter = "Any"; statusFilter = "Any"; seriesFilter = "Any"; ratingFilter = "Any" }
     var confirmDelete by remember { mutableStateOf(false) }
     fun save(b: Book) {
         val previous = books.find { it.id == b.id }
@@ -151,14 +160,47 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                 "Library" -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(20.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("YOUR COLLECTION", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp); SectionTitle("My Library") }; IconButton(onClick = { selected = null; screen = "Edit" }) { Icon(Icons.Default.AddCircle, "Add a book", tint = Orange, modifier = Modifier.size(30.dp)) } }
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), singleLine = true, placeholder = { Text("Search your collection") }, leadingIcon = { Icon(Icons.Default.Search, null) }, shape = RoundedCornerShape(14.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (listOf("All") + categories).forEach { c -> FilterChip(selected = filter == c, onClick = { filter = c }, label = { Text(c) }) }
+                    val customLists = books.flatMap { tags(it.lists) }.distinctBy { it.lowercase() }.sorted()
+                    val active = listOf(filter != "All", listFilter != "All lists", authorFilter != "Any", genreFilter != "Any", yearFilter != "Any", statusFilter != "Any", seriesFilter != "Any", ratingFilter != "Any").count { it }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(onClick = { filtersOpen = true }) { Icon(Icons.Default.FilterList, null); Spacer(Modifier.width(6.dp)); Text(if (active == 0) "Filters" else "Filters ($active)") }
+                        Box(Modifier.weight(1f)) { LibraryChoice("Sort", sort, listOf("Recently added", "Oldest added", "Title A–Z", "Title Z–A", "Author A–Z", "Newest publication", "Oldest publication", "Highest rating", "Series order"), { sort = it }) }
                     }
-                    val customLists = books.flatMap { it.lists.split(",").map(String::trim).filter(String::isNotEmpty) }.distinctBy { it.lowercase() }.sorted()
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (listOf("All lists", "Favorites", "Want to read", "Series") + customLists).distinct().forEach { label -> FilterChip(selected = listFilter == label, onClick = { listFilter = label }, label = { Text(label) }) }
+                    if (filtersOpen) AlertDialog(onDismissRequest = { filtersOpen = false }, title = { Text("Library filters") }, text = {
+                        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LibraryChoice("Format", filter, listOf("All") + categories, { filter = it })
+                            LibraryChoice("Status", statusFilter, listOf("Any") + statuses, { statusFilter = it })
+                            LibraryChoice("Author", authorFilter, listOf("Any", "Favorite authors") + books.flatMap { tags(it.author) }.distinctBy { it.lowercase() }.sorted(), { authorFilter = it })
+                            LibraryChoice("Genre", genreFilter, listOf("Any", "Unknown") + books.flatMap { tags(it.genre) }.distinctBy { it.lowercase() }.sorted(), { genreFilter = it })
+                            LibraryChoice("Publication year", yearFilter, listOf("Any", "Unknown") + books.map { it.year }.filter { it > 0 }.distinct().sortedDescending().map { it.toString() }, { yearFilter = it })
+                            LibraryChoice("Series", seriesFilter, listOf("Any", "Standalone") + books.map { it.series.trim() }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.sorted(), { seriesFilter = it })
+                            LibraryChoice("Rating", ratingFilter, listOf("Any", "Unrated", "1+", "2+", "3+", "4+", "5+"), { ratingFilter = it })
+                            LibraryChoice("List", listFilter, listOf("All lists", "Favorites", "Want to read", "Series") + customLists, { listFilter = it })
+                        }
+                    }, confirmButton = { TextButton(onClick = { filtersOpen = false }) { Text("Done") } }, dismissButton = { TextButton(onClick = { clearFilters() }) { Text("Reset all") } })
+                    val matches = books.filter { b ->
+                        (filter == "All" || b.type == filter) &&
+                        (query.isBlank() || listOf(b.title, b.author, b.series, b.genre, b.lists, b.year.toString()).any { it.contains(query, true) }) &&
+                        (statusFilter == "Any" || b.status == statusFilter) &&
+                        (authorFilter == "Any" || if (authorFilter == "Favorite authors") favoriteAuthors.any { it.equals(b.author.trim(), true) || tags(b.author).any { a -> a.equals(it, true) } } else tags(b.author).any { it.equals(authorFilter, true) }) &&
+                        (genreFilter == "Any" || if (genreFilter == "Unknown") b.genre.isBlank() else tags(b.genre).any { it.equals(genreFilter, true) }) &&
+                        (yearFilter == "Any" || if (yearFilter == "Unknown") b.year == 0 else b.year.toString() == yearFilter) &&
+                        (seriesFilter == "Any" || if (seriesFilter == "Standalone") b.series.isBlank() else b.series.equals(seriesFilter, true)) &&
+                        (ratingFilter == "Any" || if (ratingFilter == "Unrated") b.rating == 0 else b.rating >= (ratingFilter.removeSuffix("+").toIntOrNull() ?: 0)) &&
+                        when (listFilter) { "All lists" -> true; "Favorites" -> b.favorite; "Want to read" -> b.status == "Want to read"; "Series" -> b.series.isNotBlank(); else -> tags(b.lists).any { it.equals(listFilter, true) } }
                     }
-                    val visible = books.filter { b -> (filter == "All" || b.type == filter) && (b.title.contains(query, true) || b.author.contains(query, true) || b.series.contains(query, true)) && when (listFilter) { "All lists" -> true; "Favorites" -> b.favorite; "Want to read" -> b.status == "Want to read"; "Series" -> b.series.isNotBlank(); else -> b.lists.split(",").any { it.trim().equals(listFilter, true) } } }.let { found -> if (listFilter == "Series") found.sortedWith(compareBy<Book> { it.series.lowercase() }.thenBy { if (it.seriesNumber == 0) Int.MAX_VALUE else it.seriesNumber }.thenBy { it.title }) else found }
+                    val visible = when (sort) {
+                        "Oldest added" -> matches
+                        "Title A–Z" -> matches.sortedBy { it.title.lowercase() }
+                        "Title Z–A" -> matches.sortedByDescending { it.title.lowercase() }
+                        "Author A–Z" -> matches.sortedBy { it.author.lowercase() }
+                        "Newest publication" -> matches.sortedByDescending { it.year }
+                        "Oldest publication" -> matches.sortedBy { if (it.year == 0) Int.MAX_VALUE else it.year }
+                        "Highest rating" -> matches.sortedByDescending { it.rating }
+                        "Series order" -> matches.sortedWith(compareBy<Book> { it.series.ifBlank { "\uffff" }.lowercase() }.thenBy { if (it.seriesNumber == 0) Int.MAX_VALUE else it.seriesNumber }.thenBy { it.title.lowercase() })
+                        else -> matches.asReversed()
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("${visible.size} of ${books.size} books", color = Muted, fontSize = 12.sp); Spacer(Modifier.weight(1f)); if (active > 0 || query.isNotBlank()) TextButton(onClick = { clearFilters(); query = "" }) { Text("Clear") } }
                     if (visible.isEmpty()) Empty(if (books.isEmpty()) "Your library is empty. Tap Add to start your hoard." else "No matching books found.")
                     LazyVerticalGrid(columns = GridCells.Adaptive(105.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 16.dp)) { items(visible, key = { it.id }) { b -> BookCard(b) { selected = b.id; screen = "Detail" } } }
                 }
@@ -205,6 +247,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                     Text("${book.progress} / ${if (book.total > 0) book.total.toString() else "?"} ${if (book.type == "Audiobook") "minutes" else "pages"}")
                     Button(onClick = { screen = "Edit" }, modifier = Modifier.fillMaxWidth()) { Text("Update progress") }
                     if (book.series.isNotBlank()) Text("Series: ${book.series}" + if (book.seriesNumber > 0) " · #${book.seriesNumber}" else "", color = Muted)
+                    if (book.year > 0) Text("First published: ${book.year}", color = Muted)
                     if (book.genre.isNotBlank()) Text("Genre: ${book.genre}", color = Muted)
                     if (book.rating > 0) Text("Rating: ${"★".repeat(book.rating)}${"☆".repeat(5 - book.rating)}", color = Orange)
                     if (book.favorite) Text("♥ Favorite", color = Orange)
@@ -262,6 +305,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
     var notes by remember(existing?.id) { mutableStateOf(existing?.notes ?: "") }
     var series by remember(existing?.id) { mutableStateOf(existing?.series ?: "") }
     var seriesNumber by remember(existing?.id) { mutableStateOf(existing?.seriesNumber?.takeIf { it > 0 }?.toString() ?: "") }
+    var year by remember(existing?.id) { mutableStateOf(existing?.year?.takeIf { it > 0 }?.toString() ?: suggestion?.year?.takeIf { it > 0 }?.toString() ?: "") }
     var genre by remember(existing?.id) { mutableStateOf(existing?.genre ?: suggestion?.genres ?: "") }
     var rating by remember(existing?.id) { mutableIntStateOf(existing?.rating ?: 0) }
     var favorite by remember(existing?.id) { mutableStateOf(existing?.favorite ?: false) }
@@ -325,6 +369,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                     title = result.title
                     searchQuery = result.title
                     author = result.author
+                    year = result.year?.takeIf { it in 1..9999 }?.toString() ?: ""
                     if (result.pages != null && (total.isBlank() || total == "0") && type != "Audiobook") total = result.pages.toString()
                     if (result.coverUrl != null) cover = result.coverUrl
                     if (genre.isBlank() && result.genres.isNotBlank()) genre = result.genres
@@ -364,6 +409,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
         OutlinedTextField(progress, { progress = it }, Modifier.fillMaxWidth(), label = { Text("Current $unit") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(total, { total = it }, Modifier.fillMaxWidth(), label = { Text("Total $unit (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(series, { series = it }, Modifier.fillMaxWidth(), label = { Text("Series (optional)") }, singleLine = true)
+        OutlinedTextField(year, { year = it }, Modifier.fillMaxWidth(), label = { Text("First publication year (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(seriesNumber, { seriesNumber = it }, Modifier.fillMaxWidth(), label = { Text("Number in series (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(genre, { genre = it }, Modifier.fillMaxWidth(), label = { Text("Genre (optional)") }, singleLine = true)
         OutlinedTextField(lists, { lists = it }, Modifier.fillMaxWidth(), label = { Text("Custom lists, separated by commas") }, singleLine = true)
@@ -375,7 +421,8 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
         Button(enabled = detailStatus != "Looking for series information…", onClick = {
             val p = progress.toIntOrNull(); val t = if (total.isBlank()) 0 else total.toIntOrNull(); val sn = if (seriesNumber.isBlank()) 0 else seriesNumber.toIntOrNull()
             error = when { title.isBlank() -> "Please enter a title."; p == null || p < 0 || t == null || t < 0 -> "Enter valid non-negative whole numbers."; sn == null || sn < 0 -> "Enter a valid series number."; t > 0 && p > t -> "Progress cannot exceed the total."; else -> "" }
-            if (error.isEmpty() && p != null && t != null && sn != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover, series.trim(), sn, genre.trim(), rating, favorite, lists.trim(), existing?.history ?: emptyList()))
+            if (year.isNotBlank() && year.toIntOrNull()?.let { it in 1..9999 } != true) error = "Enter a valid publication year."
+            if (error.isEmpty() && p != null && t != null && sn != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover, series.trim(), sn, genre.trim(), rating, favorite, lists.trim(), existing?.history ?: emptyList(), year.toIntOrNull() ?: 0))
         }, modifier = Modifier.fillMaxWidth()) { Text("Save book") }
         TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
     }
@@ -404,6 +451,20 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                     if (owned) Text("Owned", color = Orange) else TextButton(onClick = { onAdd(result) }) { Text("Add") }
                 }
             }
+        }
+    }
+}
+
+private fun tags(value: String) = value.split(",").map { it.trim() }.filter { it.isNotBlank() }
+@Composable private fun LibraryChoice(label: String, value: String, options: List<String>, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("$label: $value", modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Default.ArrowDropDown, null)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+            options.distinct().forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); expanded = false }) }
         }
     }
 }
