@@ -31,7 +31,7 @@ private fun PackageInfo.signers() = (if (Build.VERSION.SDK_INT >= 28) signingInf
 private fun installed(context: Context) = context.packageManager.getPackageInfo(context.packageName, flags())
 
 @Composable
-internal fun UpdateScreen() {
+internal fun UpdatePanelContent() {
     val context = LocalContext.current
     val app = context.applicationContext
     val scope = rememberCoroutineScope()
@@ -54,7 +54,7 @@ internal fun UpdateScreen() {
             context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
         }.onSuccess { status = "Confirm the update in Android’s installer." }.onFailure { status = "Could not open Android’s installer." }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Spacer(Modifier.height(8.dp))
         Text("App updates", style = MaterialTheme.typography.headlineSmall)
         Text("Installed version ${current.versionName} · build ${current.buildNumber()}")

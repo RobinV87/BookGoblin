@@ -1,0 +1,122 @@
+package com.bookgoblin
+
+import android.content.Context
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.time.LocalDate
+import java.util.UUID
+
+private const val MAX_BACKUP = 50 * 1024 * 1024
+private const val MAX_COVER = 5 * 1024 * 1024
+private data class Preview(val books: JSONArray, val covers: Map<Int, ByteArray>)
+
+private fun readBounded(input: java.io.InputStream, max: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    while (true) { val n = input.read(buf); if (n < 0) break; if (out.size() + n > max) throw IOException("File is too large."); out.write(buf, 0, n) }
+    return out.toByteArray()
+}
+private fun makeBackup(context: Context, raw: String): ByteArray {
+    val books = JSONArray(raw)
+    val folder = File(context.filesDir, "covers").canonicalFile
+    for (i in 0 until books.length()) {
+        val b = books.getJSONObject(i)
+        val path = b.optString("cover")
+        if (path.isNotBlank() && !path.startsWith("https://covers.openlibrary.org/")) {
+            val file = File(path).canonicalFile
+            require(file.parentFile == folder && file.isFile) { "A selected cover is missing. Restore or replace it before exporting." }
+            val bytes = file.inputStream().use { readBounded(it, MAX_COVER) }
+            b.put("coverData", Base64.encodeToString(bytes, Base64.NO_WRAP)); b.put("cover", "")
+        }
+    }
+    val data = JSONObject().put("format", "BookGoblin backup").put("version", 1).put("books", books).toString().toByteArray(Charsets.UTF_8)
+    require(data.size <= MAX_BACKUP) { "Backup exceeds the 50 MB limit." }
+    return data
+}
+private fun parseBackup(context: Context, uri: Uri): Preview {
+    val bytes = context.contentResolver.openInputStream(uri)?.use { readBounded(it, MAX_BACKUP) } ?: throw IOException("Could not open file.")
+    val root = JSONObject(bytes.toString(Charsets.UTF_8))
+    require(root.getString("format") == "BookGoblin backup" && root.getInt("version") == 1) { "Unsupported backup format." }
+    val books = root.getJSONArray("books")
+    require(books.length() <= 10000) { "Too many books." }
+    val ids = mutableSetOf<String>(); val covers = mutableMapOf<Int, ByteArray>()
+    for (i in 0 until books.length()) {
+        val b = books.getJSONObject(i)
+        val id = b.getString("id"); require(id.isNotBlank() && ids.add(id) && b.getString("title").isNotBlank()) { "Invalid or duplicate book." }
+        val type = b.getString("type"); val status = b.getString("status")
+        require(type in listOf("Book", "Manga", "Comic", "Audiobook") && status in listOf("Want to read", "Reading", "Finished", "On hold")) { "Invalid book type or status." }
+        val progress = b.getInt("progress"); val total = b.getInt("total")
+        require(progress >= 0 && total >= 0 && (total == 0 || progress <= total)) { "Invalid progress." }
+        require(b.optInt("rating") in 0..5 && b.optInt("seriesNumber") >= 0) { "Invalid book details." }
+        val cover = b.optString("cover")
+        require(cover.isEmpty() || cover.startsWith("https://covers.openlibrary.org/")) { "Invalid cover address." }
+        if (b.has("coverData")) {
+            val encoded = b.getString("coverData"); require(encoded.length <= MAX_COVER * 2) { "Cover too large." }
+            val image = Base64.decode(encoded, Base64.DEFAULT); require(image.isNotEmpty() && image.size <= MAX_COVER) { "Invalid cover." }
+            val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(image, 0, image.size, options)
+            require(options.outWidth in 1..10000 && options.outHeight in 1..10000) { "Invalid cover image." }
+            covers[i] = image; b.remove("coverData")
+        }
+        val history = b.optJSONArray("history") ?: JSONArray()
+        require(history.length() <= 100000) { "Too many reading entries." }
+        for (j in 0 until history.length()) { val e = history.getJSONObject(j); LocalDate.parse(e.getString("date")); require(e.getInt("amount") > 0 && e.getString("unit") in listOf("pages", "minutes")) { "Invalid reading history." } }
+    }
+    return Preview(books, covers)
+}
+
+@Composable
+internal fun BackupPanel(booksJson: () -> String, onRestore: (String) -> Unit) {
+    val context = LocalContext.current; val scope = rememberCoroutineScope()
+    var message by remember { mutableStateOf("") }; var preview by remember { mutableStateOf<Preview?>(null) }; var busy by remember { mutableStateOf(false) }
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) { val raw = booksJson(); busy = true; scope.launch {
+            try { withContext(Dispatchers.IO) { val data = makeBackup(context, raw); (context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot open destination")).use { it.write(data) } }; message = "Backup saved. Keep it somewhere private." }
+            catch (e: Exception) { message = e.message ?: "Could not save backup." }; busy = false
+        } }
+    }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { busy = true; scope.launch { try { preview = withContext(Dispatchers.IO) { parseBackup(context, uri) }; message = "" } catch (_: Exception) { message = "Could not read this backup. Your current library has not changed." }; busy = false } }
+    }
+    Text("Backup & restore", style = MaterialTheme.typography.headlineSmall)
+    Text("Back up books, notes, history and chosen covers to a private file. Restore replaces this device’s library.")
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(enabled = !busy, onClick = { export.launch("BookGoblin-backup.json") }) { Text("Back up") }
+        OutlinedButton(enabled = !busy, onClick = { import.launch(arrayOf("application/json", "text/*")) }) { Text("Restore") }
+    }
+    if (busy) Text("Working…")
+    if (message.isNotBlank()) Text(message)
+    Spacer(Modifier.height(20.dp))
+    preview?.let { candidate ->
+        AlertDialog(onDismissRequest = { preview = null }, title = { Text("Restore backup?") }, text = { Text("This file contains ${candidate.books.length()} books and ${candidate.covers.size} saved covers. Restoring replaces the library on this device. Back it up first if you want to keep it.") }, dismissButton = { TextButton(onClick = { preview = null }) { Text("Cancel") } }, confirmButton = { TextButton(onClick = {
+            preview = null; busy = true; scope.launch {
+                val staged = mutableListOf<File>()
+                try {
+                    val restored = withContext(Dispatchers.IO) {
+                        val folder = File(context.filesDir, "covers").apply { mkdirs() }
+                        candidate.covers.forEach { (index, data) -> val file = File(folder, "${UUID.randomUUID()}.jpg"); staged.add(file); file.writeBytes(data); candidate.books.getJSONObject(index).put("cover", file.absolutePath) }
+                        candidate.books.toString()
+                    }
+                    onRestore(restored); message = "Backup restored."
+                } catch (_: Exception) { staged.forEach { it.delete() }; message = "Restore failed. Your previous library was kept." }
+                busy = false
+            }
+        }) { Text("Replace library") } })
+    }
+}

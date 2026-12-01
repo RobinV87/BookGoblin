@@ -44,6 +44,8 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import java.time.LocalDate
+import java.time.YearMonth
 
 private val Orange = Color(0xFFFF7900)
 private val Background = Color(0xFF101010)
@@ -52,10 +54,17 @@ private val Muted = Color(0xFFC7BDB1)
 private val categories = listOf("Book", "Manga", "Comic", "Audiobook")
 private val statuses = listOf("Want to read", "Reading", "Finished", "On hold")
 
-private data class Book(val id: String = UUID.randomUUID().toString(), val title: String, val author: String, val type: String, val status: String, val progress: Int, val total: Int, val notes: String, val cover: String = "") {
-    fun json() = JSONObject().put("id", id).put("title", title).put("author", author).put("type", type).put("status", status).put("progress", progress).put("total", total).put("notes", notes).put("cover", cover)
+private data class ReadingEntry(val date: String, val amount: Int, val unit: String) {
+    fun json() = JSONObject().put("date", date).put("amount", amount).put("unit", unit)
+    companion object { fun read(o: JSONObject) = ReadingEntry(o.getString("date"), o.getInt("amount"), o.getString("unit")) }
+}
+private data class Book(val id: String = UUID.randomUUID().toString(), val title: String, val author: String, val type: String, val status: String, val progress: Int, val total: Int, val notes: String, val cover: String = "", val series: String = "", val seriesNumber: Int = 0, val genre: String = "", val rating: Int = 0, val favorite: Boolean = false, val lists: String = "", val history: List<ReadingEntry> = emptyList()) {
+    fun json() = JSONObject().put("id", id).put("title", title).put("author", author).put("type", type).put("status", status).put("progress", progress).put("total", total).put("notes", notes).put("cover", cover).put("series", series).put("seriesNumber", seriesNumber).put("genre", genre).put("rating", rating).put("favorite", favorite).put("lists", lists).put("history", JSONArray().apply { history.forEach { put(it.json()) } })
     companion object {
-        fun read(o: JSONObject) = Book(o.getString("id"), o.getString("title"), o.optString("author"), o.optString("type", "Book"), o.optString("status", "Want to read"), o.optInt("progress"), o.optInt("total"), o.optString("notes"), o.optString("cover"))
+        fun read(o: JSONObject): Book {
+            val entries = o.optJSONArray("history") ?: JSONArray()
+            return Book(o.getString("id"), o.getString("title"), o.optString("author"), o.optString("type", "Book"), o.optString("status", "Want to read"), o.optInt("progress"), o.optInt("total"), o.optString("notes"), o.optString("cover"), o.optString("series"), o.optInt("seriesNumber"), o.optString("genre"), o.optInt("rating"), o.optBoolean("favorite"), o.optString("lists"), List(entries.length()) { ReadingEntry.read(entries.getJSONObject(it)) })
+        }
     }
 }
 
@@ -72,7 +81,7 @@ class MainActivity : ComponentActivity() {
                         Text("Your library could not be opened. Existing data has been preserved.")
                     }
                 } else {
-                    App(initial) { books -> prefs.edit().putString("books", JSONArray().apply { books.forEach { put(it.json()) } }.toString()).apply() }
+                    App(initial) { books -> check(prefs.edit().putString("books", JSONArray().apply { books.forEach { put(it.json()) } }.toString()).commit()) }
                 }
             }
         }
@@ -86,8 +95,15 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
     var selected by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
+    var listFilter by remember { mutableStateOf("All lists") }
     var confirmDelete by remember { mutableStateOf(false) }
-    fun save(b: Book) { books = if (books.any { it.id == b.id }) books.map { if (it.id == b.id) b else it } else books + b; persist(books); selected = b.id; screen = "Detail" }
+    fun save(b: Book) {
+        val previous = books.find { it.id == b.id }
+        val delta = if (previous != null && previous.type == b.type) b.progress - previous.progress else 0
+        val updated = if (delta > 0) b.copy(history = b.history + ReadingEntry(LocalDate.now().toString(), delta, if (b.type == "Audiobook") "minutes" else "pages")) else b
+        val next = if (previous != null) books.map { if (it.id == b.id) updated else it } else books + updated
+        persist(next); books = next; selected = b.id; screen = "Detail"
+    }
     val book = books.find { it.id == selected }
     BackHandler(enabled = screen == "Edit" || screen == "Detail") { screen = if (screen == "Edit" && book != null) "Detail" else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
@@ -115,7 +131,11 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         (listOf("All") + categories).forEach { c -> FilterChip(selected = filter == c, onClick = { filter = c }, label = { Text(c) }) }
                     }
-                    val visible = books.filter { (filter == "All" || it.type == filter) && (it.title.contains(query, true) || it.author.contains(query, true)) }
+                    val customLists = books.flatMap { it.lists.split(",").map(String::trim).filter(String::isNotEmpty) }.distinctBy { it.lowercase() }.sorted()
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (listOf("All lists", "Favorites", "Want to read", "Series") + customLists).distinct().forEach { label -> FilterChip(selected = listFilter == label, onClick = { listFilter = label }, label = { Text(label) }) }
+                    }
+                    val visible = books.filter { b -> (filter == "All" || b.type == filter) && (b.title.contains(query, true) || b.author.contains(query, true) || b.series.contains(query, true)) && when (listFilter) { "All lists" -> true; "Favorites" -> b.favorite; "Want to read" -> b.status == "Want to read"; "Series" -> b.series.isNotBlank(); else -> b.lists.split(",").any { it.trim().equals(listFilter, true) } } }.let { found -> if (listFilter == "Series") found.sortedWith(compareBy<Book> { it.series.lowercase() }.thenBy { if (it.seriesNumber == 0) Int.MAX_VALUE else it.seriesNumber }.thenBy { it.title }) else found }
                     if (visible.isEmpty()) Empty(if (books.isEmpty()) "Your library is empty. Tap Add to start your hoard." else "No matching books found.")
                     LazyVerticalGrid(columns = GridCells.Adaptive(105.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 16.dp)) { items(visible, key = { it.id }) { b -> BookCard(b) { selected = b.id; screen = "Detail" } } }
                 }
@@ -123,16 +143,39 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
                     Spacer(Modifier.height(8.dp)); SectionTitle("Your reading stats")
                     Text("Your collection at a glance", color = Muted)
                     Stat("In your library", books.size.toString()); Stat("Currently reading", books.count { it.status == "Reading" }.toString()); Stat("Finished", books.count { it.status == "Finished" }.toString()); Stat("Pages logged", books.filter { it.type != "Audiobook" }.sumOf { it.progress }.toString())
-                    Text("Progress is based on the current values in your library.", color = Muted, fontSize = 13.sp)
+                    val entries = books.flatMap { it.history }
+                    val month = YearMonth.now().toString()
+                    Stat("Pages recorded this month", entries.filter { it.unit == "pages" && it.date.startsWith(month) }.sumOf { it.amount }.toString())
+                    Stat("Minutes listened this month", entries.filter { it.unit == "minutes" && it.date.startsWith(month) }.sumOf { it.amount }.toString())
+                    Stat("Days with recorded progress", entries.map { it.date }.distinct().size.toString())
+                    Text("History starts when you update progress after installing this version. Editing progress upward records the increase; older progress is not backfilled.", color = Muted, fontSize = 13.sp)
+                    SectionTitle("Recent reading")
+                    val recent = books.flatMap { b -> b.history.map { b.title to it } }.sortedByDescending { it.second.date }.take(20)
+                    if (recent.isEmpty()) Text("No reading history yet.", color = Muted)
+                    recent.forEach { (title, entry) -> Text("${entry.date}  ·  $title  ·  +${entry.amount} ${entry.unit}") }
                 }
-                "Updates" -> UpdateScreen()
+                "Updates" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                    BackupPanel(booksJson = { JSONArray().apply { books.forEach { put(it.json()) } }.toString() }, onRestore = { restored ->
+                        val arr = JSONArray(restored); val next = List(arr.length()) { Book.read(arr.getJSONObject(it)) }
+                        persist(next); books = next; selected = null
+                    })
+                    UpdatePanelContent()
+                }
                 "Detail" -> if (book != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = { screen = "Library" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; Spacer(Modifier.weight(1f)); IconButton(onClick = { screen = "Edit" }) { Icon(Icons.Default.Edit, "Edit") }; IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") } }
                     Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) { Cover(book, Modifier.width(125.dp).height(185.dp)); Column(Modifier.weight(1f)) { Text(book.title, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 29.sp); Spacer(Modifier.height(8.dp)); Text(book.author.ifBlank { "Unknown author" }, color = Muted); Spacer(Modifier.height(12.dp)); Text(book.type.uppercase(), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(10.dp)); Text(book.status, color = Color(0xFFFFC078)) } }
                     Text("Progress", fontWeight = FontWeight.Bold); LinearProgressIndicator(progress = { if (book.total > 0) (book.progress.toFloat() / book.total).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth(), color = Orange)
                     Text("${book.progress} / ${if (book.total > 0) book.total.toString() else "?"} ${if (book.type == "Audiobook") "minutes" else "pages"}")
                     Button(onClick = { screen = "Edit" }, modifier = Modifier.fillMaxWidth()) { Text("Update progress") }
+                    if (book.series.isNotBlank()) Text("Series: ${book.series}" + if (book.seriesNumber > 0) " · #${book.seriesNumber}" else "", color = Muted)
+                    if (book.genre.isNotBlank()) Text("Genre: ${book.genre}", color = Muted)
+                    if (book.rating > 0) Text("Rating: ${"★".repeat(book.rating)}${"☆".repeat(5 - book.rating)}", color = Orange)
+                    if (book.favorite) Text("♥ Favorite", color = Orange)
+                    if (book.lists.isNotBlank()) Text("Lists: ${book.lists}", color = Muted)
                     SectionTitle("Notes"); Text(book.notes.ifBlank { "No notes yet." }, color = Muted)
+                    SectionTitle("Reading history")
+                    if (book.history.isEmpty()) Text("No recorded progress yet.", color = Muted)
+                    book.history.asReversed().take(20).forEach { Text("${it.date}  ·  +${it.amount} ${it.unit}", color = Muted) }
                     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete this book?") }, text = { Text("This removes it from your library.") }, confirmButton = { TextButton(onClick = { books = books.filterNot { it.id == book.id }; persist(books); confirmDelete = false; selected = null; screen = "Library" }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
                 }
                 "Edit" -> BookEditor(book, onCancel = { screen = if (book == null) "Library" else "Detail" }, onSave = ::save)
@@ -175,6 +218,12 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
     var progress by remember(existing?.id) { mutableStateOf(existing?.progress?.toString() ?: "0") }
     var total by remember(existing?.id) { mutableStateOf(existing?.total?.takeIf { it > 0 }?.toString() ?: "") }
     var notes by remember(existing?.id) { mutableStateOf(existing?.notes ?: "") }
+    var series by remember(existing?.id) { mutableStateOf(existing?.series ?: "") }
+    var seriesNumber by remember(existing?.id) { mutableStateOf(existing?.seriesNumber?.takeIf { it > 0 }?.toString() ?: "") }
+    var genre by remember(existing?.id) { mutableStateOf(existing?.genre ?: "") }
+    var rating by remember(existing?.id) { mutableIntStateOf(existing?.rating ?: 0) }
+    var favorite by remember(existing?.id) { mutableStateOf(existing?.favorite ?: false) }
+    var lists by remember(existing?.id) { mutableStateOf(existing?.lists ?: "") }
     var error by remember { mutableStateOf("") }
     var lookupEnabled by remember(existing?.id) { mutableStateOf(existing == null) }
     var results by remember { mutableStateOf<List<BookResult>>(emptyList()) }
@@ -246,12 +295,19 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
         val unit = if (type == "Audiobook") "minutes" else "pages"
         OutlinedTextField(progress, { progress = it }, Modifier.fillMaxWidth(), label = { Text("Current $unit") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(total, { total = it }, Modifier.fillMaxWidth(), label = { Text("Total $unit (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+        OutlinedTextField(series, { series = it }, Modifier.fillMaxWidth(), label = { Text("Series (optional)") }, singleLine = true)
+        OutlinedTextField(seriesNumber, { seriesNumber = it }, Modifier.fillMaxWidth(), label = { Text("Number in series (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+        OutlinedTextField(genre, { genre = it }, Modifier.fillMaxWidth(), label = { Text("Genre (optional)") }, singleLine = true)
+        OutlinedTextField(lists, { lists = it }, Modifier.fillMaxWidth(), label = { Text("Custom lists, separated by commas") }, singleLine = true)
+        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(favorite, { favorite = it }); Text("Favorite") }
+        Text("Rating (optional)", color = Muted)
+        Row { (1..5).forEach { n -> IconButton(onClick = { rating = if (rating == n) 0 else n }) { Icon(if (n <= rating) Icons.Default.Star else Icons.Default.StarBorder, "$n stars", tint = Orange) } } }
         OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notes") }, minLines = 3)
         if (error.isNotBlank()) Text(error, color = Color(0xFFFFAA80))
         Button(onClick = {
-            val p = progress.toIntOrNull(); val t = if (total.isBlank()) 0 else total.toIntOrNull()
-            error = when { title.isBlank() -> "Please enter a title."; p == null || p < 0 || t == null || t < 0 -> "Enter valid non-negative whole numbers."; t > 0 && p > t -> "Progress cannot exceed the total."; else -> "" }
-            if (error.isEmpty() && p != null && t != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover))
+            val p = progress.toIntOrNull(); val t = if (total.isBlank()) 0 else total.toIntOrNull(); val sn = if (seriesNumber.isBlank()) 0 else seriesNumber.toIntOrNull()
+            error = when { title.isBlank() -> "Please enter a title."; p == null || p < 0 || t == null || t < 0 -> "Enter valid non-negative whole numbers."; sn == null || sn < 0 -> "Enter a valid series number."; t > 0 && p > t -> "Progress cannot exceed the total."; else -> "" }
+            if (error.isEmpty() && p != null && t != null && sn != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover, series.trim(), sn, genre.trim(), rating, favorite, lists.trim(), existing?.history ?: emptyList()))
         }, Modifier.fillMaxWidth()) { Text("Save book") }
         TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
     }
