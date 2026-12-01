@@ -58,12 +58,12 @@ private data class ReadingEntry(val date: String, val amount: Int, val unit: Str
     fun json() = JSONObject().put("date", date).put("amount", amount).put("unit", unit)
     companion object { fun read(o: JSONObject) = ReadingEntry(o.getString("date"), o.getInt("amount"), o.getString("unit")) }
 }
-private data class Book(val id: String = UUID.randomUUID().toString(), val title: String, val author: String, val type: String, val status: String, val progress: Int, val total: Int, val notes: String, val cover: String = "", val series: String = "", val seriesNumber: Int = 0, val genre: String = "", val rating: Int = 0, val favorite: Boolean = false, val lists: String = "", val history: List<ReadingEntry> = emptyList(), val year: Int = 0, val workKey: String = "", val description: String = "") {
-    fun json() = JSONObject().put("id", id).put("title", title).put("author", author).put("type", type).put("status", status).put("progress", progress).put("total", total).put("notes", notes).put("cover", cover).put("series", series).put("seriesNumber", seriesNumber).put("genre", genre).put("rating", rating).put("favorite", favorite).put("lists", lists).put("year", year).put("workKey", workKey).put("description", description).put("history", JSONArray().apply { history.forEach { put(it.json()) } })
+private data class Book(val id: String = UUID.randomUUID().toString(), val title: String, val author: String, val type: String, val status: String, val progress: Int, val total: Int, val notes: String, val cover: String = "", val series: String = "", val seriesNumber: Int = 0, val genre: String = "", val rating: Int = 0, val favorite: Boolean = false, val lists: String = "", val history: List<ReadingEntry> = emptyList(), val year: Int = 0, val workKey: String = "", val description: String = "", val wanted: Boolean = false, val priority: String = "Normal", val priceCents: Long = -1, val purchaseLink: String = "", val preferredFormat: String = "") {
+    fun json() = JSONObject().put("id", id).put("title", title).put("author", author).put("type", type).put("status", status).put("progress", progress).put("total", total).put("notes", notes).put("cover", cover).put("series", series).put("seriesNumber", seriesNumber).put("genre", genre).put("rating", rating).put("favorite", favorite).put("lists", lists).put("year", year).put("workKey", workKey).put("description", description).put("wanted", wanted).put("priority", priority).put("priceCents", priceCents).put("purchaseLink", purchaseLink).put("preferredFormat", preferredFormat).put("history", JSONArray().apply { history.forEach { put(it.json()) } })
     companion object {
         fun read(o: JSONObject): Book {
             val entries = o.optJSONArray("history") ?: JSONArray()
-            return Book(o.getString("id"), o.getString("title"), o.optString("author"), o.optString("type", "Book"), o.optString("status", "Want to read"), o.optInt("progress"), o.optInt("total"), o.optString("notes"), o.optString("cover"), o.optString("series"), o.optInt("seriesNumber"), o.optString("genre"), o.optInt("rating"), o.optBoolean("favorite"), o.optString("lists"), List(entries.length()) { ReadingEntry.read(entries.getJSONObject(it)) }, o.optInt("year").coerceIn(0, 9999), o.optString("workKey"), o.optString("description"))
+            return Book(o.getString("id"), o.getString("title"), o.optString("author"), o.optString("type", "Book"), o.optString("status", "Want to read"), o.optInt("progress"), o.optInt("total"), o.optString("notes"), o.optString("cover"), o.optString("series"), o.optInt("seriesNumber"), o.optString("genre"), o.optInt("rating"), o.optBoolean("favorite"), o.optString("lists"), List(entries.length()) { ReadingEntry.read(entries.getJSONObject(it)) }, o.optInt("year").coerceIn(0, 9999), o.optString("workKey"), o.optString("description"), o.optBoolean("wanted"), o.optString("priority", "Normal"), o.optLong("priceCents", -1), o.optString("purchaseLink"), o.optString("preferredFormat"))
         }
     }
 }
@@ -89,8 +89,14 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, persist: (List<Book>) -> Unit) {
-    var books by remember { mutableStateOf(initial) }
+private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, persistAll: (List<Book>) -> Unit) {
+    var books by remember { mutableStateOf(initial.filterNot { it.wanted }) }
+    var wishlist by remember { mutableStateOf(initial.filter { it.wanted }) }
+    var wishlistMode by remember { mutableStateOf(false) }
+    var wishlistMessage by remember { mutableStateOf("") }
+    fun persist(next: List<Book>) = persistAll(next + wishlist)
+    fun saveWishlist(next: List<Book>) { persistAll(books + next); wishlist = next }
+    fun sameWork(a: Book, b: Book): Boolean = (a.workKey.isNotBlank() && a.workKey == b.workKey) || (a.title.trim().equals(b.title.trim(), true) && a.author.trim().equals(b.author.trim(), true))
     var favoriteAuthors by remember { mutableStateOf(prefs.getStringSet("favoriteAuthors", emptySet())?.toSet() ?: emptySet()) }
     var authorPage by remember { mutableStateOf("") }
     var seriesPage by remember { mutableStateOf("") }
@@ -121,6 +127,11 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
     fun clearFilters() { filter = "All"; listFilter = "All lists"; authorFilter = "Any"; genreFilter = "Any"; yearFilter = "Any"; statusFilter = "Any"; seriesFilter = "Any"; ratingFilter = "Any" }
     var confirmDelete by remember { mutableStateOf(false) }
     fun save(b: Book) {
+        if (wishlistMode) {
+            if (books.any { sameWork(it, b) } || wishlist.any { sameWork(it, b) }) wishlistMessage = "Already in your library or wishlist."
+            else { saveWishlist(wishlist + b.copy(wanted = true, progress = 0, history = emptyList(), status = "Want to read")); wishlistMessage = "Added to wishlist." }
+            wishlistMode = false; screen = "Wishlist"; return
+        }
         val previous = books.find { it.id == b.id }
         val delta = if (previous != null && previous.type == b.type) b.progress - previous.progress else 0
         val updated = if (delta > 0) b.copy(history = b.history + ReadingEntry(LocalDate.now().toString(), delta, if (b.type == "Audiobook") "minutes" else "pages")) else b
@@ -140,7 +151,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
         }
     }
     val book = books.find { it.id == selected }
-    BackHandler(enabled = screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series") { screen = if (screen == "Series") "Detail" else if (screen == "Author") "Authors" else if (screen == "Edit" && book != null) "Detail" else "Library" }
+    BackHandler(enabled = screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series") { if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") "Authors" else if (screen == "Edit" && book != null) "Detail" else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
         if (screen !in listOf("Edit", "Detail")) NavigationBar(containerColor = Color(0xFF161616)) {
             listOf("Home", "Library", "Add", "Stats", "Updates").forEach { tab ->
@@ -153,6 +164,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
             when (screen) {
                 "Home" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { Hero() }
+                    item { TextButton(onClick = { screen = "Wishlist" }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("WISHLIST · ${wishlist.size} wanted →") } }
                     item { TextButton(onClick = { screen = "Authors" }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("FAVORITE AUTHORS  →") } }
                     item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("My Library", "Books, manga & comics", Icons.Default.MenuBook, Modifier.weight(1f), true) { filter = "All"; screen = "Library" }; HomeTile("Audiobooks", "Listen & track", Icons.Default.Headphones, Modifier.weight(1f)) { filter = "Audiobook"; screen = "Library" } } }
                     item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Add a book", "Grow your hoard", Icons.Default.LibraryAdd, Modifier.weight(1f)) { selected = null; screen = "Edit" }; HomeTile("Stats", "Your reading progress", Icons.Default.BarChart, Modifier.weight(1f)) { screen = "Stats" } } }
@@ -208,6 +220,10 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                     if (visible.isEmpty()) Empty(if (books.isEmpty()) "Your library is empty. Tap Add to start your hoard." else "No matching books found.")
                     LazyVerticalGrid(columns = GridCells.Adaptive(105.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 16.dp)) { items(visible, key = { it.id }) { b -> BookCard(b) { selected = b.id; screen = "Detail" } } }
                 }
+                "Wishlist" -> WishlistScreen(wishlist, wishlistMessage, onAdd = { wishlistMode = true; suggestedBook = null; selected = null; screen = "Edit" }, onChange = { entry -> saveWishlist(wishlist.map { if (it.id == entry.id) entry else it }) }, onRemove = { entry -> saveWishlist(wishlist.filterNot { it.id == entry.id }) }, onAcquire = { entry ->
+                    if (books.any { sameWork(it, entry) }) wishlistMessage = "Already owned. Remove the wishlist entry if desired."
+                    else { val next = books + entry.copy(wanted = false, status = "Want to read"); val remaining = wishlist.filterNot { it.id == entry.id }; persistAll(next + remaining); books = next; wishlist = remaining; wishlistMessage = "Moved to library." }
+                })
                 "Authors" -> LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { SectionTitle("Favorite authors"); Text("Follow authors from your library.", color = Muted) }
                     val names = (favoriteAuthors + books.map { it.author.trim() }.filter { it.isNotBlank() }).distinctBy { it.lowercase() }.sortedWith(compareBy<String> { name -> favoriteAuthors.none { it.equals(name, true) } }.thenBy { it.lowercase() })
@@ -218,7 +234,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                         }
                     }
                 }
-                "Author" -> AuthorBooks(authorPage, books, favoriteAuthors.any { it.equals(authorPage, true) }, { toggleAuthor(authorPage) }, onOpen = { selected = it.id; screen = "Detail" }, onBack = { screen = "Authors" }, onAdd = { result ->
+                "Author" -> AuthorBooks(authorPage, books, favoriteAuthors.any { it.equals(authorPage, true) }, { toggleAuthor(authorPage) }, onOpen = { selected = it.id; screen = "Detail" }, onBack = { screen = "Authors" }, onWish = { result -> wishlistMode = true; suggestedBook = result; selected = null; screen = "Edit" }, onAdd = { result ->
                     suggestedBook = result; selected = null; screen = "Edit"
                 })
                 "Series" -> LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -227,9 +243,9 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                 }
                 "Stats" -> ReadingAnalytics(books, prefs)
                 "Updates" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
-                    BackupPanel(booksJson = { JSONArray().apply { books.forEach { put(it.json()) } }.toString() }, onRestore = { restored ->
+                    BackupPanel(booksJson = { JSONArray().apply { (books + wishlist).forEach { put(it.json()) } }.toString() }, onRestore = { restored ->
                         val arr = JSONArray(restored); val next = List(arr.length()) { Book.read(arr.getJSONObject(it)) }
-                        persist(next); books = next; selected = null
+                        persistAll(next); books = next.filterNot { it.wanted }; wishlist = next.filter { it.wanted }; selected = null
                     })
                     UpdatePanelContent()
                 }
@@ -269,7 +285,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                     book.history.asReversed().take(20).forEach { Text("${it.date}  ·  +${it.amount} ${it.unit}", color = Muted) }
                     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete this book?") }, text = { Text("This removes it from your library.") }, confirmButton = { TextButton(onClick = { books = books.filterNot { it.id == book.id }; persist(books); confirmDelete = false; selected = null; screen = "Library" }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
                 }
-                "Edit" -> BookEditor(book, onCancel = { suggestedBook = null; screen = if (book == null) "Library" else "Detail" }, onSave = { saved -> suggestedBook = null; save(saved) }, suggestion = suggestedBook)
+                "Edit" -> BookEditor(book, onCancel = { suggestedBook = null; screen = if (wishlistMode) "Wishlist" else if (book == null) "Library" else "Detail"; wishlistMode = false }, onSave = { saved -> suggestedBook = null; save(saved) }, suggestion = suggestedBook)
             }
         }
     }
@@ -451,7 +467,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
 }
 
 
-@Composable private fun AuthorBooks(name: String, books: List<Book>, favorite: Boolean, onFavorite: () -> Unit, onOpen: (Book) -> Unit, onBack: () -> Unit, onAdd: (BookResult) -> Unit) {
+@Composable private fun AuthorBooks(name: String, books: List<Book>, favorite: Boolean, onFavorite: () -> Unit, onOpen: (Book) -> Unit, onBack: () -> Unit, onWish: (BookResult) -> Unit, onAdd: (BookResult) -> Unit) {
     var results by remember(name) { mutableStateOf<List<BookResult>>(emptyList()) }
     var profile by remember(name) { mutableStateOf<AuthorProfile?>(null) }
     var status by remember(name) { mutableStateOf("Loading books…") }
@@ -495,7 +511,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (result.coverUrl != null) AsyncImage(model = result.coverUrl, contentDescription = null, modifier = Modifier.width(45.dp).height(64.dp), contentScale = ContentScale.Crop)
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) { Text(result.title, fontWeight = FontWeight.Bold); Text(listOfNotNull(result.author, result.year?.toString()).joinToString(" · "), color = Muted) }
-                    TextButton(onClick = { onAdd(result) }) { Text("Add") }
+                    Column { TextButton(onClick = { onAdd(result) }) { Text("Add") }; TextButton(onClick = { onWish(result) }) { Text("Wish") } }
                 }
             }
         }
@@ -593,4 +609,48 @@ private fun tags(value: String) = value.split(",").map { it.trim() }.filter { it
 @Composable private fun AnalyticsBar(label: String, count: Int, total: Int) {
     Row { Text(label, Modifier.weight(1f)); Text(count.toString(), color = Orange) }
     LinearProgressIndicator(progress = { if (total == 0) 0f else (count.toFloat()/total).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth(), color = Orange)
+}
+
+@Composable private fun WishlistScreen(entries: List<Book>, message: String, onAdd: () -> Unit, onChange: (Book) -> Unit, onRemove: (Book) -> Unit, onAcquire: (Book) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf("Priority") }
+    var filter by remember { mutableStateOf("Any") }
+    var editing by remember { mutableStateOf<Book?>(null) }
+    var removing by remember { mutableStateOf<Book?>(null) }
+    val priorities = listOf("Must-have", "High", "Normal", "Low")
+    val context = LocalContext.current
+    fun money(cents: Long) = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.GERMANY).format(cents / 100.0)
+    val filtered = entries.filter { (filter == "Any" || it.priority == filter) && listOf(it.title,it.author,it.genre,it.series).any { v -> v.contains(query,true) } }
+    val visible = when(sort) { "Title" -> filtered.sortedBy { it.title.lowercase() }; "Author" -> filtered.sortedBy { it.author.lowercase() }; "Price" -> filtered.sortedBy { if(it.priceCents < 0) Long.MAX_VALUE else it.priceCents }; else -> filtered.sortedBy { priorities.indexOf(it.priority).let { n -> if(n < 0) 2 else n } } }
+    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { SectionTitle("Wishlist"); Text("${entries.size} wanted · ${money(entries.filter { it.priceCents >= 0 }.sumOf { it.priceCents })} estimated · ${entries.count { it.priceCents < 0 }} unpriced", color = Orange); if(message.isNotBlank()) Text(message,color=Muted)
+            Row { TextButton(onClick=onAdd) { Text("+ Add wish") }; TextButton(onClick={
+                val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply { type="text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, entries.joinToString("\n") { it.title + " — " + it.author + if(it.priceCents >= 0) " · " + money(it.priceCents) else "" }) }; context.startActivity(android.content.Intent.createChooser(share,"Share wishlist"))
+            }) { Text("Share") } }
+            OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("Search wishlist")},singleLine=true)
+            LibraryChoice("Priority",filter,listOf("Any")+priorities,{filter=it})
+            LibraryChoice("Sort",sort,listOf("Priority","Title","Author","Price"),{sort=it})
+        }
+        items(visible,key={it.id}) { entry -> Surface(color=Panel,shape=RoundedCornerShape(12.dp)) { Column(Modifier.padding(12.dp)) {
+            BookRow(entry) { editing=entry }
+            Text(entry.priority + " · " + if(entry.priceCents >= 0) money(entry.priceCents) else "Price unknown",color=Orange)
+            if(entry.preferredFormat.isNotBlank()) Text(entry.preferredFormat,color=Muted)
+            Row { TextButton(onClick={editing=entry}) { Text("Edit") }; TextButton(onClick={onAcquire(entry)}) { Text("Acquired") }; TextButton(onClick={removing=entry}) { Text("Remove") } }
+            if(entry.purchaseLink.startsWith("https://")) TextButton(onClick={runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(entry.purchaseLink))) }}) { Text("Purchase link") }
+        } } }
+    }
+    editing?.let { entry ->
+        var priority by remember(entry.id) { mutableStateOf(entry.priority) }
+        var price by remember(entry.id) { mutableStateOf(if(entry.priceCents < 0) "" else java.math.BigDecimal.valueOf(entry.priceCents,2).toPlainString()) }
+        var link by remember(entry.id) { mutableStateOf(entry.purchaseLink) }
+        var format by remember(entry.id) { mutableStateOf(entry.preferredFormat) }
+        val cents = runCatching { price.replace(',','.').toBigDecimal().movePointRight(2).longValueExact() }.getOrNull()
+        AlertDialog(onDismissRequest={editing=null},title={Text(entry.title)},text={Column(Modifier.verticalScroll(rememberScrollState())) {
+            LibraryChoice("Priority",priority,priorities,{priority=it})
+            LibraryChoice("Format",format,listOf("","Paperback","Hardcover","Ebook","Audiobook"),{format=it})
+            OutlinedTextField(price,{price=it},label={Text("Estimated price (€)")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))
+            OutlinedTextField(link,{link=it},label={Text("HTTPS purchase link")})
+        }},confirmButton={TextButton(enabled=(price.isBlank() || (cents != null && cents in 0L..100000000L)) && (link.isBlank() || link.startsWith("https://")),onClick={onChange(entry.copy(priority=priority,priceCents=cents ?: -1,purchaseLink=link.trim(),preferredFormat=format));editing=null}){Text("Save")}},dismissButton={TextButton(onClick={editing=null}){Text("Cancel")}})
+    }
+    removing?.let { entry -> AlertDialog(onDismissRequest={removing=null},title={Text("Remove wish?")},text={Text(entry.title)},confirmButton={TextButton(onClick={onRemove(entry);removing=null}){Text("Remove")}},dismissButton={TextButton(onClick={removing=null}){Text("Cancel")}}) }
 }
