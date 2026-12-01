@@ -157,7 +157,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
         }
     }
     val book = books.find { it.id == selected }
-    BackHandler(enabled = screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series") { if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") "Authors" else if (screen == "Edit" && book != null) "Detail" else "Library" }
+    BackHandler(enabled = screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection") { if (screen == "Collection") screen = "Home" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") "Authors" else if (screen == "Edit" && book != null) "Detail" else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
         if (screen !in listOf("Edit", "Detail")) NavigationBar(containerColor = Color(0xFF161616)) {
             listOf("Home", "Library", "Add", "Stats", "Updates").forEach { tab ->
@@ -170,7 +170,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
             when (screen) {
                 "Home" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { Hero() }
-                    item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("My Library", "Books, manga & comics", Icons.Default.MenuBook, Modifier.weight(1f), true) { filter = "All"; screen = "Library" }; HomeTile("Audiobooks", "Listen & track", Icons.Default.Headphones, Modifier.weight(1f)) { filter = "Audiobook"; screen = "Library" } } }
+                    item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("My Library", "Books, manga & comics", Icons.Default.MenuBook, Modifier.weight(1f), true) { filter = "All"; screen = "Library" }; HomeTile("My Collection", "Physical & digital", Icons.Default.LibraryBooks, Modifier.weight(1f)) { screen = "Collection" } } }
                     item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Add a book", "Grow your hoard", Icons.Default.LibraryAdd, Modifier.weight(1f)) { selected = null; screen = "Edit" }; HomeTile("Stats", "Your reading progress", Icons.Default.BarChart, Modifier.weight(1f)) { screen = "Stats" } } }
                     item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Scriptorium", "${books.sumOf { it.journal.size }} notes", Icons.Default.Edit, Modifier.weight(1f)) { journalBook = null; screen = "Journal" }; HomeTile("Wishlist", "${wishlist.size} wanted", Icons.Default.FavoriteBorder, Modifier.weight(1f)) { screen = "Wishlist" } } }
                     item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Favorite Authors", "${favoriteAuthors.size} favorites", Icons.Default.Person, Modifier.weight(1f)) { screen = "Authors" }; HomeTile("Scan ISBN", "Scan a book barcode", Icons.Default.Search, Modifier.weight(1f)) { selected = null; suggestedBook = null; wishlistMode = false; scanOnEntry = true; screen = "Edit" } } }
@@ -179,6 +179,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                     if (reading.isEmpty()) item { Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Panel, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0xFF40372F))) { Column(Modifier.padding(20.dp)) { Text("Your next adventure awaits", fontWeight = FontWeight.Bold); Text("Add a book and mark it as Reading to see it here.", color = Muted, fontSize = 13.sp); TextButton(onClick = { selected = null; screen = "Edit" }) { Text("ADD A BOOK  →") } } } }
                     items(reading, key = { it.id }) { b -> Box(Modifier.padding(horizontal = 16.dp)) { BookRow(b) { selected = b.id; screen = "Detail" } } }
                 }
+                "Collection" -> OwnershipCollection(books, onBack = { screen = "Home" }, onOpen = { selected = it.id; screen = "Detail" })
                 "Library" -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(20.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("YOUR COLLECTION", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp); SectionTitle("My Library") }; IconButton(onClick = { selected = null; screen = "Edit" }) { Icon(Icons.Default.AddCircle, "Add a book", tint = Orange, modifier = Modifier.size(30.dp)) } }
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), singleLine = true, placeholder = { Text("Search your collection") }, leadingIcon = { Icon(Icons.Default.Search, null) }, shape = RoundedCornerShape(14.dp))
@@ -827,4 +828,31 @@ private fun readJournal(array: JSONArray?): List<JournalNote> = if(array == null
             Text("Artwork from Open Library",fontSize=11.sp,color=Muted)
         }
     },confirmButton={TextButton(onClick=onDismiss){Text("Close")}})
+}
+
+@Composable private fun OwnershipCollection(books: List<Book>, onBack: () -> Unit, onOpen: (Book) -> Unit) {
+    var format by remember { mutableStateOf("All") }
+    var query by remember { mutableStateOf("") }
+    val physical=setOf("Paperback","Hardcover","Physical (other)")
+    val digital=setOf("EPUB","PDF","Kindle","Audiobook","Other digital")
+    fun matches(b:Book,f:String)=when(f) {
+        "All" -> true
+        "Physical" -> b.ownedFormats.any { it in physical }
+        "Digital" -> b.ownedFormats.any { it in digital }
+        "Multiple formats" -> b.ownedFormats.size>1
+        "Unspecified" -> b.ownedFormats.isEmpty()
+        else -> f in b.ownedFormats
+    }
+    val visible=books.filter { matches(it,format) && (it.title.contains(query,true)||it.author.contains(query,true)) }.sortedBy{it.title.lowercase()}
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=24.dp)){
+        item { Row(verticalAlignment=Alignment.CenterVertically){IconButton(onClick=onBack){Icon(Icons.AutoMirrored.Filled.ArrowBack,"Back")};SectionTitle("My Collection")} }
+        item { Text("One library, every format you own.",color=Muted) }
+        item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){AnalyticsTile("Physical",books.count{matches(it,"Physical")}.toString(),Modifier.weight(1f));AnalyticsTile("Digital",books.count{matches(it,"Digital")}.toString(),Modifier.weight(1f))} }
+        item { Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){AnalyticsTile("Multiple formats",books.count{matches(it,"Multiple formats")}.toString(),Modifier.weight(1f));AnalyticsTile("Unspecified",books.count{matches(it,"Unspecified")}.toString(),Modifier.weight(1f))} }
+        item { LibraryChoice("Owned format",format,listOf("All","Physical","Digital","Multiple formats","Unspecified")+ownershipFormats,{format=it}) }
+        item { OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("Search collection")},singleLine=true) }
+        item { Text("${visible.size} books",color=Orange) }
+        if(visible.isEmpty()) item { Text("No matching books. Edit a book to specify the formats you own.",color=Muted) }
+        items(visible,key={it.id}){b->Column { BookRow(b){onOpen(b)};Text(b.ownedFormats.sorted().joinToString(" · ").ifBlank{"Ownership not specified"},color=Muted,fontSize=12.sp,modifier=Modifier.padding(start=8.dp)) }}
+    }
 }
