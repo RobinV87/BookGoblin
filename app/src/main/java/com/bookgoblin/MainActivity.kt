@@ -104,6 +104,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
     val metadataScope = rememberCoroutineScope()
     var metadataStatus by remember { mutableStateOf("") }
     var metadataBusy by remember { mutableStateOf(false) }
+    var scanOnEntry by remember { mutableStateOf(false) }
     var suggestedBook by remember { mutableStateOf<BookResult?>(null) }
     fun toggleAuthor(name: String) {
         val clean = name.trim()
@@ -169,11 +170,10 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
             when (screen) {
                 "Home" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { Hero() }
-                    item { TextButton(onClick = { journalBook = null; screen = "Journal" }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("SCRIPTORIUM · ${books.sumOf { it.journal.size }} notes →") } }
-                    item { TextButton(onClick = { screen = "Wishlist" }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("WISHLIST · ${wishlist.size} wanted →") } }
-                    item { TextButton(onClick = { screen = "Authors" }, modifier = Modifier.padding(horizontal = 16.dp)) { Text("FAVORITE AUTHORS  →") } }
                     item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("My Library", "Books, manga & comics", Icons.Default.MenuBook, Modifier.weight(1f), true) { filter = "All"; screen = "Library" }; HomeTile("Audiobooks", "Listen & track", Icons.Default.Headphones, Modifier.weight(1f)) { filter = "Audiobook"; screen = "Library" } } }
                     item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Add a book", "Grow your hoard", Icons.Default.LibraryAdd, Modifier.weight(1f)) { selected = null; screen = "Edit" }; HomeTile("Stats", "Your reading progress", Icons.Default.BarChart, Modifier.weight(1f)) { screen = "Stats" } } }
+                    item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Scriptorium", "${books.sumOf { it.journal.size }} notes", Icons.Default.Edit, Modifier.weight(1f)) { journalBook = null; screen = "Journal" }; HomeTile("Wishlist", "${wishlist.size} wanted", Icons.Default.FavoriteBorder, Modifier.weight(1f)) { screen = "Wishlist" } } }
+                    item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Favorite Authors", "${favoriteAuthors.size} favorites", Icons.Default.Person, Modifier.weight(1f)) { screen = "Authors" }; HomeTile("Scan ISBN", "Scan a book barcode", Icons.Default.Search, Modifier.weight(1f)) { selected = null; suggestedBook = null; wishlistMode = false; scanOnEntry = true; screen = "Edit" } } }
                     item { Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) { SectionTitle("Currently reading"); Spacer(Modifier.weight(1f)); TextButton(onClick = { filter = "All"; screen = "Library" }) { Text("VIEW ALL") } } }
                     val reading = books.filter { it.status == "Reading" }
                     if (reading.isEmpty()) item { Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Panel, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0xFF40372F))) { Column(Modifier.padding(20.dp)) { Text("Your next adventure awaits", fontWeight = FontWeight.Bold); Text("Add a book and mark it as Reading to see it here.", color = Muted, fontSize = 13.sp); TextButton(onClick = { selected = null; screen = "Edit" }) { Text("ADD A BOOK  →") } } } }
@@ -295,7 +295,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                     book.history.asReversed().take(20).forEach { Text("${it.date}  ·  +${it.amount} ${it.unit}", color = Muted) }
                     if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete this book?") }, text = { Text("This removes it from your library.") }, confirmButton = { TextButton(onClick = { books = books.filterNot { it.id == book.id }; persist(books); confirmDelete = false; selected = null; screen = "Library" }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
                 }
-                "Edit" -> BookEditor(book, onCancel = { suggestedBook = null; screen = if (wishlistMode) "Wishlist" else if (book == null) "Library" else "Detail"; wishlistMode = false }, onSave = { saved -> suggestedBook = null; save(saved) }, suggestion = suggestedBook)
+                "Edit" -> BookEditor(book, onCancel = { suggestedBook = null; screen = if (wishlistMode) "Wishlist" else if (book == null) "Library" else "Detail"; wishlistMode = false }, onSave = { saved -> suggestedBook = null; save(saved) }, suggestion = suggestedBook, scanOnEntry = scanOnEntry, onScanStarted = { scanOnEntry = false })
             }
         }
     }
@@ -332,7 +332,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
 @Composable private fun BookCard(b: Book, click: () -> Unit) { Column(Modifier.fillMaxWidth().clickable(onClick = click)) { Cover(b, Modifier.fillMaxWidth().aspectRatio(.68f)); Spacer(Modifier.height(8.dp)); Text(b.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(b.author.ifBlank { "Unknown author" }, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
 @Composable private fun BookRow(b: Book, click: () -> Unit) { Surface(Modifier.fillMaxWidth().clickable(onClick = click), shape = RoundedCornerShape(14.dp), color = Panel, border = BorderStroke(1.dp, Color(0xFF40372F))) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Cover(b, Modifier.width(68.dp).height(96.dp)); Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { Text(b.title, fontWeight = FontWeight.Bold); Text(b.author.ifBlank { "Unknown author" }, color = Muted); Spacer(Modifier.height(10.dp)); LinearProgressIndicator(progress = { if (b.total > 0) (b.progress.toFloat() / b.total).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().height(6.dp), color = Orange); Text(if (b.total > 0) "${b.progress} / ${b.total}" else "${b.progress} logged", color = Muted, fontSize = 12.sp) }; Icon(Icons.Default.ChevronRight, null, tint = Orange) } } }
 
-@Composable private fun BookEditor(existing: Book?, onCancel: () -> Unit, onSave: (Book) -> Unit, suggestion: BookResult? = null) {
+@Composable private fun BookEditor(existing: Book?, onCancel: () -> Unit, onSave: (Book) -> Unit, suggestion: BookResult? = null, scanOnEntry: Boolean = false, onScanStarted: () -> Unit = {}) {
     var title by remember(existing?.id) { mutableStateOf(existing?.title ?: suggestion?.title ?: "") }
     var author by remember(existing?.id) { mutableStateOf(existing?.author ?: suggestion?.author ?: "") }
     var type by remember(existing?.id) { mutableStateOf(existing?.type ?: "Book") }
@@ -401,6 +401,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
         }
     }
     val scanner=rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()){ result -> result.contents?.let{findIsbn(it)} }
+    LaunchedEffect(scanOnEntry) { if(scanOnEntry) { onScanStarted(); scanner.launch(com.journeyapps.barcodescanner.ScanOptions().apply { setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.EAN_13); setPrompt("Scan book ISBN barcode"); setBeepEnabled(false); setOrientationLocked(false) }) } }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             try {
