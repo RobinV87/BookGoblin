@@ -1,6 +1,20 @@
 package com.bookgoblin
 
 import android.os.Bundle
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -16,6 +30,7 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -33,10 +48,10 @@ private val Muted = Color(0xFFC7BDB1)
 private val categories = listOf("Book", "Manga", "Comic", "Audiobook")
 private val statuses = listOf("Want to read", "Reading", "Finished", "On hold")
 
-private data class Book(val id: String = UUID.randomUUID().toString(), val title: String, val author: String, val type: String, val status: String, val progress: Int, val total: Int, val notes: String) {
-    fun json() = JSONObject().put("id", id).put("title", title).put("author", author).put("type", type).put("status", status).put("progress", progress).put("total", total).put("notes", notes)
+private data class Book(val id: String = UUID.randomUUID().toString(), val title: String, val author: String, val type: String, val status: String, val progress: Int, val total: Int, val notes: String, val cover: String = "") {
+    fun json() = JSONObject().put("id", id).put("title", title).put("author", author).put("type", type).put("status", status).put("progress", progress).put("total", total).put("notes", notes).put("cover", cover)
     companion object {
-        fun read(o: JSONObject) = Book(o.getString("id"), o.getString("title"), o.optString("author"), o.optString("type", "Book"), o.optString("status", "Want to read"), o.optInt("progress"), o.optInt("total"), o.optString("notes"))
+        fun read(o: JSONObject) = Book(o.getString("id"), o.getString("title"), o.optString("author"), o.optString("type", "Book"), o.optString("status", "Want to read"), o.optInt("progress"), o.optInt("total"), o.optString("notes"), o.optString("cover"))
     }
 }
 
@@ -81,24 +96,24 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (screen) {
-                "Home" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    item { Spacer(Modifier.height(20.dp)); Text("BOOK", color = Color(0xFFFFD3A0), fontSize = 34.sp, fontWeight = FontWeight.Black); Text("GOBLIN", color = Orange, fontSize = 42.sp, fontWeight = FontWeight.Black); Text("Read  •  Listen  •  Track  •  Collect", color = Muted); Spacer(Modifier.height(12.dp)) }
-                    item { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { HomeTile("My Library", "Books, manga & comics", Modifier.weight(1f)) { screen = "Library" }; HomeTile("Stats", "Your reading progress", Modifier.weight(1f)) { screen = "Stats" } } }
-                    item { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { HomeTile("Audiobooks", "Your listening collection", Modifier.weight(1f)) { filter = "Audiobook"; screen = "Library" }; HomeTile("Add a book", "Grow your hoard", Modifier.weight(1f)) { selected = null; screen = "Edit" } } }
-                    item { SectionTitle("Currently reading") }
+                "Home" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    item { Hero() }
+                    item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("My Library", "Books, manga & comics", Icons.Default.MenuBook, Modifier.weight(1f), true) { filter = "All"; screen = "Library" }; HomeTile("Audiobooks", "Listen & track", Icons.Default.Headphones, Modifier.weight(1f)) { filter = "Audiobook"; screen = "Library" } } }
+                    item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Add a book", "Grow your hoard", Icons.Default.LibraryAdd, Modifier.weight(1f)) { selected = null; screen = "Edit" }; HomeTile("Stats", "Your reading progress", Icons.Default.BarChart, Modifier.weight(1f)) { screen = "Stats" } } }
+                    item { Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) { SectionTitle("Currently reading"); Spacer(Modifier.weight(1f)); TextButton(onClick = { filter = "All"; screen = "Library" }) { Text("VIEW ALL") } } }
                     val reading = books.filter { it.status == "Reading" }
-                    if (reading.isEmpty()) item { Empty("Nothing being read yet. Add a book or mark one as Reading.") }
-                    items(reading, key = { it.id }) { b -> BookRow(b) { selected = b.id; screen = "Detail" } }
+                    if (reading.isEmpty()) item { Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Panel, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0xFF40372F))) { Column(Modifier.padding(20.dp)) { Text("Your next adventure awaits", fontWeight = FontWeight.Bold); Text("Add a book and mark it as Reading to see it here.", color = Muted, fontSize = 13.sp); TextButton(onClick = { selected = null; screen = "Edit" }) { Text("ADD A BOOK  →") } } } }
+                    items(reading, key = { it.id }) { b -> Box(Modifier.padding(horizontal = 16.dp)) { BookRow(b) { selected = b.id; screen = "Detail" } } }
                 }
                 "Library" -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                    Spacer(Modifier.height(20.dp)); SectionTitle("My Library")
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), singleLine = true, label = { Text("Search title or author") }, leadingIcon = { Icon(Icons.Default.Search, null) })
+                    Spacer(Modifier.height(20.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("YOUR COLLECTION", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp); SectionTitle("My Library") }; IconButton(onClick = { selected = null; screen = "Edit" }) { Icon(Icons.Default.AddCircle, "Add a book", tint = Orange, modifier = Modifier.size(30.dp)) } }
+                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), singleLine = true, placeholder = { Text("Search your collection") }, leadingIcon = { Icon(Icons.Default.Search, null) }, shape = RoundedCornerShape(14.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         (listOf("All") + categories).forEach { c -> FilterChip(selected = filter == c, onClick = { filter = c }, label = { Text(c) }) }
                     }
                     val visible = books.filter { (filter == "All" || it.type == filter) && (it.title.contains(query, true) || it.author.contains(query, true)) }
                     if (visible.isEmpty()) Empty(if (books.isEmpty()) "Your library is empty. Tap Add to start your hoard." else "No matching books found.")
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 12.dp)) { items(visible, key = { it.id }) { b -> BookRow(b) { selected = b.id; screen = "Detail" } } }
+                    LazyVerticalGrid(columns = GridCells.Adaptive(105.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 16.dp)) { items(visible, key = { it.id }) { b -> BookCard(b) { selected = b.id; screen = "Detail" } } }
                 }
                 "Stats" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Spacer(Modifier.height(8.dp)); SectionTitle("Your reading stats")
@@ -109,7 +124,7 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
                 "Updates" -> UpdateScreen()
                 "Detail" -> if (book != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = { screen = "Library" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; Spacer(Modifier.weight(1f)); IconButton(onClick = { screen = "Edit" }) { Icon(Icons.Default.Edit, "Edit") }; IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") } }
-                    Cover(book, Modifier.fillMaxWidth().height(135.dp)); Text(book.title, fontSize = 28.sp, fontWeight = FontWeight.Bold); Text(book.author.ifBlank { "Unknown author" }, color = Muted); Text("${book.type}  •  ${book.status}", color = Orange)
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) { Cover(book, Modifier.width(125.dp).height(185.dp)); Column(Modifier.weight(1f)) { Text(book.title, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 29.sp); Spacer(Modifier.height(8.dp)); Text(book.author.ifBlank { "Unknown author" }, color = Muted); Spacer(Modifier.height(12.dp)); Text(book.type.uppercase(), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(10.dp)); Text(book.status, color = Color(0xFFFFC078)) } }
                     Text("Progress", fontWeight = FontWeight.Bold); LinearProgressIndicator(progress = { if (book.total > 0) (book.progress.toFloat() / book.total).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth(), color = Orange)
                     Text("${book.progress} / ${if (book.total > 0) book.total.toString() else "?"} ${if (book.type == "Audiobook") "minutes" else "pages"}")
                     Button(onClick = { screen = "Edit" }, modifier = Modifier.fillMaxWidth()) { Text("Update progress") }
@@ -122,12 +137,30 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
     }
 }
 
-@Composable private fun HomeTile(title: String, sub: String, modifier: Modifier = Modifier, click: () -> Unit) { Surface(modifier = modifier.height(112.dp).clickable(onClick = click), shape = RoundedCornerShape(16.dp), color = Panel, border = BorderStroke(1.dp, Color.DarkGray)) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.Center) { Text(title, fontWeight = FontWeight.Bold, color = Orange, fontSize = 18.sp); Spacer(Modifier.height(6.dp)); Text(sub, color = Muted, fontSize = 13.sp) } } }
+@Composable private fun Hero() {
+    Box(Modifier.fillMaxWidth().height(330.dp)) {
+        Image(painterResource(R.drawable.goblin_library), contentDescription = "A goblin reading in a cozy library", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x330D0906), Background), startY = 250f)))
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.Bottom) { Text("Book", color = Color(0xFFFFD8A7), fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2).sp); Text("Goblin", color = Orange, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2).sp) }
+            Icon(Icons.Default.MenuBook, contentDescription = null, tint = Orange, modifier = Modifier.size(30.dp))
+            Text("READ  •  LISTEN  •  TRACK  •  COLLECT", color = Color(0xFFFFD5AC), fontSize = 11.sp, letterSpacing = 1.sp)
+        }
+    }
+}
+@Composable private fun HomeTile(title: String, sub: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, featured: Boolean = false, click: () -> Unit) { Surface(modifier = modifier.height(120.dp).clickable(onClick = click), shape = RoundedCornerShape(16.dp), color = if (featured) Color(0xFF39200F) else Panel, border = BorderStroke(1.dp, if (featured) Orange else Color(0xFF403B37))) { Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Icon(icon, null, tint = Orange, modifier = Modifier.size(34.dp)); Spacer(Modifier.height(7.dp)); Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center); Text(sub, color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1) } } }
 @Composable private fun SectionTitle(s: String) { Text(s, fontSize = 21.sp, fontWeight = FontWeight.Bold) }
 @Composable private fun Empty(s: String) { Text(s, color = Muted, modifier = Modifier.padding(vertical = 24.dp)) }
-@Composable private fun Stat(label: String, value: String) { Surface(shape = RoundedCornerShape(14.dp), color = Panel, modifier = Modifier.fillMaxWidth()) { Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(label); Text(value, color = Orange, fontWeight = FontWeight.Bold) } } }
-@Composable private fun Cover(b: Book, modifier: Modifier = Modifier) { Box(modifier.background(Color(0xFF332115), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) { Icon(if (b.type == "Audiobook") Icons.Default.Headphones else Icons.Default.MenuBook, contentDescription = null, tint = Orange, modifier = Modifier.size(42.dp)) } }
-@Composable private fun BookRow(b: Book, click: () -> Unit) { Surface(Modifier.fillMaxWidth().clickable(onClick = click), shape = RoundedCornerShape(14.dp), color = Panel) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Cover(b, Modifier.size(68.dp)); Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { Text(b.title, fontWeight = FontWeight.Bold); Text(b.author.ifBlank { "Unknown author" }, color = Muted); Text("${b.type} · ${b.status}", color = Orange, fontSize = 12.sp) }; Icon(Icons.Default.ChevronRight, null, tint = Orange) } } }
+@Composable private fun Stat(label: String, value: String) { Surface(shape = RoundedCornerShape(14.dp), color = Panel, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color(0xFF39332E))) { Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(label); Text(value, color = Orange, fontWeight = FontWeight.Bold) } } }
+@Composable private fun Cover(b: Book, modifier: Modifier = Modifier) {
+    val bitmap = remember(b.cover) { if (b.cover.isNotBlank()) BitmapFactory.decodeFile(b.cover)?.asImageBitmap() else null }
+    Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF63381B), Color(0xFF23170F), Color(0xFF16110D))), RoundedCornerShape(8.dp)).border(1.dp, Color(0xFF68442C), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+        if (bitmap != null) Image(bitmap, contentDescription = "Cover of ${b.title}", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
+        else Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Icon(if (b.type == "Audiobook") Icons.Default.Headphones else Icons.Default.MenuBook, contentDescription = null, tint = Orange, modifier = Modifier.size(28.dp)); Spacer(Modifier.height(8.dp)); Text(b.title, color = Color(0xFFFFD4A2), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+    }
+}
+@Composable private fun BookCard(b: Book, click: () -> Unit) { Column(Modifier.fillMaxWidth().clickable(onClick = click)) { Cover(b, Modifier.fillMaxWidth().aspectRatio(.68f)); Spacer(Modifier.height(8.dp)); Text(b.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(b.author.ifBlank { "Unknown author" }, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+@Composable private fun BookRow(b: Book, click: () -> Unit) { Surface(Modifier.fillMaxWidth().clickable(onClick = click), shape = RoundedCornerShape(14.dp), color = Panel, border = BorderStroke(1.dp, Color(0xFF40372F))) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Cover(b, Modifier.width(68.dp).height(96.dp)); Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { Text(b.title, fontWeight = FontWeight.Bold); Text(b.author.ifBlank { "Unknown author" }, color = Muted); Spacer(Modifier.height(10.dp)); LinearProgressIndicator(progress = { if (b.total > 0) (b.progress.toFloat() / b.total).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().height(6.dp), color = Orange); Text(if (b.total > 0) "${b.progress} / ${b.total}" else "${b.progress} logged", color = Muted, fontSize = 12.sp) }; Icon(Icons.Default.ChevronRight, null, tint = Orange) } } }
 
 @Composable private fun BookEditor(existing: Book?, onCancel: () -> Unit, onSave: (Book) -> Unit) {
     var title by remember(existing?.id) { mutableStateOf(existing?.title ?: "") }
@@ -138,10 +171,31 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
     var total by remember(existing?.id) { mutableStateOf(existing?.total?.takeIf { it > 0 }?.toString() ?: "") }
     var notes by remember(existing?.id) { mutableStateOf(existing?.notes ?: "") }
     var error by remember { mutableStateOf("") }
+    var cover by remember(existing?.id) { mutableStateOf(existing?.cover ?: "") }
+    val context = LocalContext.current
+    val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            try {
+                val source = context.contentResolver.openInputStream(uri) ?: error("Missing image")
+                val bitmap = source.use { BitmapFactory.decodeStream(it) } ?: error("Invalid image")
+                val scaled = if (bitmap.width > 1000 || bitmap.height > 1500) {
+                    val scale = minOf(1000f / bitmap.width, 1500f / bitmap.height)
+                    android.graphics.Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+                } else bitmap
+                val folder = File(context.filesDir, "covers").apply { mkdirs() }
+                val file = File(folder, "${UUID.randomUUID()}.jpg")
+                file.outputStream().use { check(scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it)) }
+                cover = file.absolutePath
+                error = ""
+            } catch (_: Exception) { error = "Couldn’t open that image. Please choose another." }
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onCancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; SectionTitle(if (existing == null) "Add to your hoard" else "Edit book") }
         OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title *") }, singleLine = true)
         OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth(), label = { Text("Author") }, singleLine = true)
+        OutlinedButton(onClick = { pickCover.launch("image/*") }) { Icon(Icons.Default.AddPhotoAlternate, null); Spacer(Modifier.width(8.dp)); Text(if (cover.isBlank()) "Add cover image" else "Change cover image") }
+        if (cover.isNotBlank()) Text("Cover selected", color = Muted, fontSize = 12.sp)
         Text("Format", color = Muted); Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { categories.forEach { FilterChip(type == it, { type = it }, label = { Text(it) }) } }
         Text("Status", color = Muted); Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { statuses.forEach { FilterChip(status == it, { status = it }, label = { Text(it) }) } }
         val unit = if (type == "Audiobook") "minutes" else "pages"
@@ -152,7 +206,7 @@ private fun App(initial: List<Book>, persist: (List<Book>) -> Unit) {
         Button(onClick = {
             val p = progress.toIntOrNull(); val t = if (total.isBlank()) 0 else total.toIntOrNull()
             error = when { title.isBlank() -> "Please enter a title."; p == null || p < 0 || t == null || t < 0 -> "Enter valid non-negative whole numbers."; t > 0 && p > t -> "Progress cannot exceed the total."; else -> "" }
-            if (error.isEmpty() && p != null && t != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim()))
+            if (error.isEmpty() && p != null && t != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover))
         }, Modifier.fillMaxWidth()) { Text("Save book") }
         TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
     }
