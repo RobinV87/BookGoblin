@@ -58,12 +58,12 @@ private data class ReadingEntry(val date: String, val amount: Int, val unit: Str
     fun json() = JSONObject().put("date", date).put("amount", amount).put("unit", unit)
     companion object { fun read(o: JSONObject) = ReadingEntry(o.getString("date"), o.getInt("amount"), o.getString("unit")) }
 }
-private data class Book(val id: String = UUID.randomUUID().toString(), val title: String, val author: String, val type: String, val status: String, val progress: Int, val total: Int, val notes: String, val cover: String = "", val series: String = "", val seriesNumber: Int = 0, val genre: String = "", val rating: Int = 0, val favorite: Boolean = false, val lists: String = "", val history: List<ReadingEntry> = emptyList(), val year: Int = 0) {
-    fun json() = JSONObject().put("id", id).put("title", title).put("author", author).put("type", type).put("status", status).put("progress", progress).put("total", total).put("notes", notes).put("cover", cover).put("series", series).put("seriesNumber", seriesNumber).put("genre", genre).put("rating", rating).put("favorite", favorite).put("lists", lists).put("year", year).put("history", JSONArray().apply { history.forEach { put(it.json()) } })
+private data class Book(val id: String = UUID.randomUUID().toString(), val title: String, val author: String, val type: String, val status: String, val progress: Int, val total: Int, val notes: String, val cover: String = "", val series: String = "", val seriesNumber: Int = 0, val genre: String = "", val rating: Int = 0, val favorite: Boolean = false, val lists: String = "", val history: List<ReadingEntry> = emptyList(), val year: Int = 0, val workKey: String = "", val description: String = "") {
+    fun json() = JSONObject().put("id", id).put("title", title).put("author", author).put("type", type).put("status", status).put("progress", progress).put("total", total).put("notes", notes).put("cover", cover).put("series", series).put("seriesNumber", seriesNumber).put("genre", genre).put("rating", rating).put("favorite", favorite).put("lists", lists).put("year", year).put("workKey", workKey).put("description", description).put("history", JSONArray().apply { history.forEach { put(it.json()) } })
     companion object {
         fun read(o: JSONObject): Book {
             val entries = o.optJSONArray("history") ?: JSONArray()
-            return Book(o.getString("id"), o.getString("title"), o.optString("author"), o.optString("type", "Book"), o.optString("status", "Want to read"), o.optInt("progress"), o.optInt("total"), o.optString("notes"), o.optString("cover"), o.optString("series"), o.optInt("seriesNumber"), o.optString("genre"), o.optInt("rating"), o.optBoolean("favorite"), o.optString("lists"), List(entries.length()) { ReadingEntry.read(entries.getJSONObject(it)) }, o.optInt("year").coerceIn(0, 9999))
+            return Book(o.getString("id"), o.getString("title"), o.optString("author"), o.optString("type", "Book"), o.optString("status", "Want to read"), o.optInt("progress"), o.optInt("total"), o.optString("notes"), o.optString("cover"), o.optString("series"), o.optInt("seriesNumber"), o.optString("genre"), o.optInt("rating"), o.optBoolean("favorite"), o.optString("lists"), List(entries.length()) { ReadingEntry.read(entries.getJSONObject(it)) }, o.optInt("year").coerceIn(0, 9999), o.optString("workKey"), o.optString("description"))
         }
     }
 }
@@ -93,6 +93,10 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
     var books by remember { mutableStateOf(initial) }
     var favoriteAuthors by remember { mutableStateOf(prefs.getStringSet("favoriteAuthors", emptySet())?.toSet() ?: emptySet()) }
     var authorPage by remember { mutableStateOf("") }
+    var seriesPage by remember { mutableStateOf("") }
+    val metadataScope = rememberCoroutineScope()
+    var metadataStatus by remember { mutableStateOf("") }
+    var metadataBusy by remember { mutableStateOf(false) }
     var suggestedBook by remember { mutableStateOf<BookResult?>(null) }
     fun toggleAuthor(name: String) {
         val clean = name.trim()
@@ -136,7 +140,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
         }
     }
     val book = books.find { it.id == selected }
-    BackHandler(enabled = screen == "Edit" || screen == "Detail" || screen == "Author") { screen = if (screen == "Author") "Authors" else if (screen == "Edit" && book != null) "Detail" else "Library" }
+    BackHandler(enabled = screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series") { screen = if (screen == "Series") "Detail" else if (screen == "Author") "Authors" else if (screen == "Edit" && book != null) "Detail" else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
         if (screen !in listOf("Edit", "Detail")) NavigationBar(containerColor = Color(0xFF161616)) {
             listOf("Home", "Library", "Add", "Stats", "Updates").forEach { tab ->
@@ -214,24 +218,14 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                         }
                     }
                 }
-                "Author" -> AuthorBooks(authorPage, books, onBack = { screen = "Authors" }, onAdd = { result ->
+                "Author" -> AuthorBooks(authorPage, books, favoriteAuthors.any { it.equals(authorPage, true) }, { toggleAuthor(authorPage) }, onOpen = { selected = it.id; screen = "Detail" }, onBack = { screen = "Authors" }, onAdd = { result ->
                     suggestedBook = result; selected = null; screen = "Edit"
                 })
-                "Stats" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Spacer(Modifier.height(8.dp)); SectionTitle("Your reading stats")
-                    Text("Your collection at a glance", color = Muted)
-                    Stat("In your library", books.size.toString()); Stat("Currently reading", books.count { it.status == "Reading" }.toString()); Stat("Finished", books.count { it.status == "Finished" }.toString()); Stat("Pages logged", books.filter { it.type != "Audiobook" }.sumOf { it.progress }.toString())
-                    val entries = books.flatMap { it.history }
-                    val month = YearMonth.now().toString()
-                    Stat("Pages recorded this month", entries.filter { it.unit == "pages" && it.date.startsWith(month) }.sumOf { it.amount }.toString())
-                    Stat("Minutes listened this month", entries.filter { it.unit == "minutes" && it.date.startsWith(month) }.sumOf { it.amount }.toString())
-                    Stat("Days with recorded progress", entries.map { it.date }.distinct().size.toString())
-                    Text("History starts when you update progress after installing this version. Editing progress upward records the increase; older progress is not backfilled.", color = Muted, fontSize = 13.sp)
-                    SectionTitle("Recent reading")
-                    val recent = books.flatMap { b -> b.history.map { b.title to it } }.sortedByDescending { it.second.date }.take(20)
-                    if (recent.isEmpty()) Text("No reading history yet.", color = Muted)
-                    recent.forEach { (title, entry) -> Text("${entry.date}  ·  $title  ·  +${entry.amount} ${entry.unit}") }
+                "Series" -> LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    item { TextButton(onClick = { screen = "Detail" }) { Text("← Back") }; SectionTitle(seriesPage); Text("In your library", color = Orange) }
+                    items(books.filter { it.series.equals(seriesPage, true) }.sortedBy { if (it.seriesNumber == 0) Int.MAX_VALUE else it.seriesNumber }) { entry -> BookRow(entry) { selected = entry.id; screen = "Detail" } }
                 }
+                "Stats" -> ReadingAnalytics(books, prefs)
                 "Updates" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
                     BackupPanel(booksJson = { JSONArray().apply { books.forEach { put(it.json()) } }.toString() }, onRestore = { restored ->
                         val arr = JSONArray(restored); val next = List(arr.length()) { Book.read(arr.getJSONObject(it)) }
@@ -241,12 +235,29 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                 }
                 "Detail" -> if (book != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = { screen = "Library" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; Spacer(Modifier.weight(1f)); IconButton(onClick = { screen = "Edit" }) { Icon(Icons.Default.Edit, "Edit") }; IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") } }
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) { Cover(book, Modifier.width(125.dp).height(185.dp)); Column(Modifier.weight(1f)) { Text(book.title, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 29.sp); Spacer(Modifier.height(8.dp)); Text(book.author.ifBlank { "Unknown author" }, color = Muted); Spacer(Modifier.height(12.dp)); Text(book.type.uppercase(), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(10.dp)); Text(book.status, color = Color(0xFFFFC078)) } }
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) { Cover(book, Modifier.width(125.dp).height(185.dp)); Column(Modifier.weight(1f)) { Text(book.title, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 29.sp); Spacer(Modifier.height(8.dp)); Text(book.author.ifBlank { "Unknown author" }, color = if (book.author.isBlank()) Muted else Orange, modifier = Modifier.clickable(enabled = book.author.isNotBlank()) { authorPage = book.author; screen = "Author" }); Spacer(Modifier.height(12.dp)); Text(book.type.uppercase(), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(10.dp)); Text(book.status, color = Color(0xFFFFC078)) } }
                     if (book.author.isNotBlank()) { Row(verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { toggleAuthor(book.author) }) { Text(if (favoriteAuthors.any { it.equals(book.author.trim(), true) }) "★ Favorite author" else "☆ Favorite author") }; TextButton(onClick = { authorPage = book.author; screen = "Author" }) { Text("Also wrote →") } } }
+                    SectionTitle("About this book")
+                    Text(book.description.ifBlank { "No description saved. Refresh metadata to look it up." }, color = Muted)
+                    TextButton(enabled = !metadataBusy, onClick = {
+                        metadataBusy = true; metadataStatus = "Looking up metadata…"
+                        metadataScope.launch {
+                            try {
+                                val found = withContext(Dispatchers.IO) { loadWork(book.workKey, book.title, book.author) }
+                                if (found != null) {
+                                    val next = books.map { current -> if (current.id == book.id && current.title == book.title && current.author == book.author) current.copy(workKey = found.key, description = current.description.ifBlank { found.description }, year = if (current.year == 0) found.year?.takeIf { it in 1..9999 } ?: 0 else current.year) else current }
+                                    persist(next); books = next; metadataStatus = if (found.description.isBlank()) "No description available." else "Metadata saved."
+                                } else metadataStatus = "No exact matching work found."
+                            } catch (_: java.io.IOException) { metadataStatus = "Metadata lookup unavailable." }
+                            catch (_: org.json.JSONException) { metadataStatus = "Could not read metadata." }
+                            finally { metadataBusy = false }
+                        }
+                    }) { Text("Refresh metadata") }
+                    if (metadataStatus.isNotBlank()) Text(metadataStatus, color = Muted)
                     Text("Progress", fontWeight = FontWeight.Bold); LinearProgressIndicator(progress = { if (book.total > 0) (book.progress.toFloat() / book.total).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth(), color = Orange)
                     Text("${book.progress} / ${if (book.total > 0) book.total.toString() else "?"} ${if (book.type == "Audiobook") "minutes" else "pages"}")
                     Button(onClick = { screen = "Edit" }, modifier = Modifier.fillMaxWidth()) { Text("Update progress") }
-                    if (book.series.isNotBlank()) Text("Series: ${book.series}" + if (book.seriesNumber > 0) " · #${book.seriesNumber}" else "", color = Muted)
+                    if (book.series.isNotBlank()) Text("Series: ${book.series}" + if (book.seriesNumber > 0) " · #${book.seriesNumber}" else "", color = Orange, modifier = Modifier.clickable { seriesPage = book.series; screen = "Series" })
                     if (book.year > 0) Text("First published: ${book.year}", color = Muted)
                     if (book.genre.isNotBlank()) Text("Genre: ${book.genre}", color = Muted)
                     if (book.rating > 0) Text("Rating: ${"★".repeat(book.rating)}${"☆".repeat(5 - book.rating)}", color = Orange)
@@ -305,6 +316,14 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
     var notes by remember(existing?.id) { mutableStateOf(existing?.notes ?: "") }
     var series by remember(existing?.id) { mutableStateOf(existing?.series ?: "") }
     var seriesNumber by remember(existing?.id) { mutableStateOf(existing?.seriesNumber?.takeIf { it > 0 }?.toString() ?: "") }
+    var workKey by remember(existing?.id) { mutableStateOf(existing?.workKey ?: suggestion?.workKey ?: "") }
+    var description by remember(existing?.id) { mutableStateOf(existing?.description ?: "") }
+    LaunchedEffect(workKey) {
+        if (workKey.isNotBlank() && description.isBlank()) {
+            try { val details = withContext(Dispatchers.IO) { loadWork(workKey, "", "") }; if (description.isBlank()) description = details?.description ?: "" }
+            catch (_: java.io.IOException) {} catch (_: org.json.JSONException) {}
+        }
+    }
     var year by remember(existing?.id) { mutableStateOf(existing?.year?.takeIf { it > 0 }?.toString() ?: suggestion?.year?.takeIf { it > 0 }?.toString() ?: "") }
     var genre by remember(existing?.id) { mutableStateOf(existing?.genre ?: suggestion?.genres ?: "") }
     var rating by remember(existing?.id) { mutableIntStateOf(existing?.rating ?: 0) }
@@ -369,6 +388,8 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                     title = result.title
                     searchQuery = result.title
                     author = result.author
+                    workKey = result.workKey ?: ""
+                    description = ""
                     year = result.year?.takeIf { it in 1..9999 }?.toString() ?: ""
                     if (result.pages != null && (total.isBlank() || total == "0") && type != "Audiobook") total = result.pages.toString()
                     if (result.coverUrl != null) cover = result.coverUrl
@@ -409,6 +430,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
         OutlinedTextField(progress, { progress = it }, Modifier.fillMaxWidth(), label = { Text("Current $unit") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(total, { total = it }, Modifier.fillMaxWidth(), label = { Text("Total $unit (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(series, { series = it }, Modifier.fillMaxWidth(), label = { Text("Series (optional)") }, singleLine = true)
+        OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Book description") }, minLines = 3)
         OutlinedTextField(year, { year = it }, Modifier.fillMaxWidth(), label = { Text("First publication year (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(seriesNumber, { seriesNumber = it }, Modifier.fillMaxWidth(), label = { Text("Number in series (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(genre, { genre = it }, Modifier.fillMaxWidth(), label = { Text("Genre (optional)") }, singleLine = true)
@@ -422,39 +444,64 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
             val p = progress.toIntOrNull(); val t = if (total.isBlank()) 0 else total.toIntOrNull(); val sn = if (seriesNumber.isBlank()) 0 else seriesNumber.toIntOrNull()
             error = when { title.isBlank() -> "Please enter a title."; p == null || p < 0 || t == null || t < 0 -> "Enter valid non-negative whole numbers."; sn == null || sn < 0 -> "Enter a valid series number."; t > 0 && p > t -> "Progress cannot exceed the total."; else -> "" }
             if (year.isNotBlank() && year.toIntOrNull()?.let { it in 1..9999 } != true) error = "Enter a valid publication year."
-            if (error.isEmpty() && p != null && t != null && sn != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover, series.trim(), sn, genre.trim(), rating, favorite, lists.trim(), existing?.history ?: emptyList(), year.toIntOrNull() ?: 0))
+            if (error.isEmpty() && p != null && t != null && sn != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover, series.trim(), sn, genre.trim(), rating, favorite, lists.trim(), existing?.history ?: emptyList(), year.toIntOrNull() ?: 0, workKey, description.trim()))
         }, modifier = Modifier.fillMaxWidth()) { Text("Save book") }
         TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
     }
 }
 
-@Composable private fun AuthorBooks(name: String, books: List<Book>, onBack: () -> Unit, onAdd: (BookResult) -> Unit) {
+
+@Composable private fun AuthorBooks(name: String, books: List<Book>, favorite: Boolean, onFavorite: () -> Unit, onOpen: (Book) -> Unit, onBack: () -> Unit, onAdd: (BookResult) -> Unit) {
     var results by remember(name) { mutableStateOf<List<BookResult>>(emptyList()) }
+    var profile by remember(name) { mutableStateOf<AuthorProfile?>(null) }
     var status by remember(name) { mutableStateOf("Loading books…") }
+    var page by remember(name) { mutableIntStateOf(1) }
+    var more by remember(name) { mutableStateOf(true) }
+    var busy by remember(name) { mutableStateOf(false) }
     var retry by remember(name) { mutableIntStateOf(0) }
-    LaunchedEffect(name, retry) {
-        status = "Loading books…"
+    var tab by remember(name) { mutableStateOf("All") }
+    val owned = books.filter { it.author.equals(name, true) || tags(it.author).any { a -> a.equals(name, true) } }
+    LaunchedEffect(name) {
+        try { profile = withContext(Dispatchers.IO) { loadAuthor(name) } }
+        catch (_: java.io.IOException) {} catch (_: org.json.JSONException) {}
+    }
+    LaunchedEffect(name, profile?.key, page, retry) {
+        busy = true
         try {
-            results = withContext(Dispatchers.IO) { searchOpenLibrary(name, SearchMode.Author) }
-            status = if (results.isEmpty()) "No books found." else "Up to 30 matching works from Open Library."
+            val found = withContext(Dispatchers.IO) { authorWorks(name, profile?.key, page) }
+            results = (if (page == 1) found else results + found).distinctBy { it.workKey ?: it.title.lowercase() + "|" + it.author.lowercase() }
+            more = found.size == 30
+            status = "Bibliography from Open Library; may be incomplete."
         } catch (_: java.io.IOException) { status = "Author lookup unavailable. Try again." }
         catch (_: org.json.JSONException) { status = "Could not read author results." }
+        finally { busy = false }
     }
+    val missing = results.filterNot { result -> owned.any { (it.workKey.isNotBlank() && it.workKey == result.workKey) || (it.title.trim().equals(result.title.trim(), true) && it.author.trim().equals(result.author.trim(), true)) } }
     LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { TextButton(onClick = onBack) { Text("← Authors") }; SectionTitle(name); Text("This author also wrote", color = Orange); Text(status, color = Muted); TextButton(onClick = { retry++ }) { Text("Refresh") } }
-        items(results) { result ->
-            val owned = books.any { it.title.trim().equals(result.title.trim(), true) && it.author.trim().equals(result.author.trim(), true) }
+        item {
+            TextButton(onClick = onBack) { Text("← Authors") }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                profile?.let { AsyncImage(model = "https://covers.openlibrary.org/a/olid/${it.key}-M.jpg", contentDescription = "Author portrait", modifier = Modifier.width(80.dp).height(110.dp), contentScale = ContentScale.Crop) }
+                Column(Modifier.weight(1f).padding(8.dp)) { SectionTitle(name); profile?.birth?.takeIf { it.isNotBlank() }?.let { Text(it, color = Muted) }; TextButton(onClick = onFavorite) { Text(if (favorite) "★ Favorite" else "☆ Favorite") } }
+            }
+            Text(profile?.bio?.ifBlank { "Biography unavailable." } ?: "Biography unavailable.", color = Muted)
+            Text("${owned.size} owned · ${missing.size} discovered missing", color = Orange)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("All", "Owned", "Missing").forEach { FilterChip(tab == it, { tab = it }, label = { Text(it) }) } }
+            Text(status, color = Muted)
+        }
+        if (tab != "Missing") items(owned) { entry -> BookRow(entry) { onOpen(entry) } }
+        if (tab != "Owned") items(missing) { result ->
             Surface(color = Panel, shape = RoundedCornerShape(10.dp)) {
                 Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (result.coverUrl != null) AsyncImage(model = result.coverUrl, contentDescription = null, modifier = Modifier.width(45.dp).height(64.dp), contentScale = ContentScale.Crop)
                     Column(Modifier.weight(1f).padding(horizontal = 10.dp)) { Text(result.title, fontWeight = FontWeight.Bold); Text(listOfNotNull(result.author, result.year?.toString()).joinToString(" · "), color = Muted) }
-                    if (owned) Text("Owned", color = Orange) else TextButton(onClick = { onAdd(result) }) { Text("Add") }
+                    TextButton(onClick = { onAdd(result) }) { Text("Add") }
                 }
             }
         }
+        item { if (busy) CircularProgressIndicator() else { if (more && tab != "Owned") TextButton(onClick = { page++ }) { Text("Load more") }; TextButton(onClick = { retry++ }) { Text("Retry") } } }
     }
 }
-
 private fun tags(value: String) = value.split(",").map { it.trim() }.filter { it.isNotBlank() }
 @Composable private fun LibraryChoice(label: String, value: String, options: List<String>, onSelect: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
@@ -467,4 +514,83 @@ private fun tags(value: String) = value.split(",").map { it.trim() }.filter { it
             options.distinct().forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); expanded = false }) }
         }
     }
+}
+
+@Composable private fun ReadingAnalytics(books: List<Book>, prefs: android.content.SharedPreferences) {
+    val today = LocalDate.now()
+    val entries = books.flatMap { b -> b.history.mapNotNull { e -> runCatching { LocalDate.parse(e.date) }.getOrNull()?.takeIf { !it.isAfter(today) && e.amount > 0 }?.let { Triple(b, it, e) } } }
+    val days = entries.map { it.second }.toSet()
+    var period by remember { mutableStateOf("30 days") }
+    var unit by remember { mutableStateOf("pages") }
+    var pageGoal by remember { mutableIntStateOf(prefs.getInt("analyticsPageGoal", 20).coerceIn(1, 10000)) }
+    var minuteGoal by remember { mutableIntStateOf(prefs.getInt("analyticsMinuteGoal", 30).coerceIn(1, 10000)) }
+    var editGoals by remember { mutableStateOf(false) }
+    var pg by remember { mutableStateOf("") }
+    var mg by remember { mutableStateOf("") }
+    val start = when (period) { "7 days" -> today.minusDays(6); "This year" -> today.withDayOfYear(1); "All time" -> entries.minOfOrNull { it.second } ?: today; else -> today.minusDays(29) }
+    val selected = entries.filter { !it.second.isBefore(start) }
+    val pages = selected.filter { it.third.unit == "pages" }.sumOf { it.third.amount.toLong() }
+    val minutes = selected.filter { it.third.unit == "minutes" }.sumOf { it.third.amount.toLong() }
+    val active = selected.map { it.second }.distinct().size
+    val finished = books.count { it.status == "Finished" }
+    val ratings = books.filter { it.rating in 1..5 }
+    val ordered = days.sorted()
+    var longest = 0
+    var run = 0
+    var previous: LocalDate? = null
+    ordered.forEach { day -> run = if (previous?.plusDays(1) == day) run + 1 else 1; longest = maxOf(longest, run); previous = day }
+    var cursor = if (today in days) today else today.minusDays(1)
+    var streak = 0
+    while (cursor in days) { streak++; cursor = cursor.minusDays(1) }
+    val todayPages = entries.filter { it.second == today && it.third.unit == "pages" }.sumOf { it.third.amount.toLong() }
+    val todayMinutes = entries.filter { it.second == today && it.third.unit == "minutes" }.sumOf { it.third.amount.toLong() }
+    val chartDays = if (period == "7 days") 7 else 30
+    val daily = (0 until chartDays).map { offset -> today.minusDays((chartDays - 1 - offset).toLong()) }.map { day -> entries.filter { it.second == day && it.third.unit == unit }.sumOf { it.third.amount.toLong() } }
+    val maxBar = daily.maxOrNull()?.coerceAtLeast(1L) ?: 1L
+    val genres = books.flatMap { tags(it.genre).distinctBy { g -> g.lowercase() } }.groupingBy { it.lowercase() }.eachCount().entries.sortedByDescending { it.value }.take(8)
+    val authors = books.flatMap { tags(it.author).distinctBy { a -> a.lowercase() } }.groupingBy { it.lowercase() }.eachCount().entries.sortedByDescending { it.value }.take(5)
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
+        item { Text("READING ANALYTICS", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp); SectionTitle("Your reading stats"); Text("Collection and recorded activity", color = Muted) }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Library", books.size.toString(), Modifier.weight(1f)); AnalyticsTile("Finished", finished.toString(), Modifier.weight(1f)); AnalyticsTile("Reading", books.count { it.status == "Reading" }.toString(), Modifier.weight(1f)) } }
+        item { AnalyticsPanel("Collection completion") { Text(if (books.isEmpty()) "0%" else "${finished * 100 / books.size}%", color = Orange, fontSize = 28.sp, fontWeight = FontWeight.Bold); LinearProgressIndicator(progress = { if (books.isEmpty()) 0f else finished.toFloat()/books.size }, modifier = Modifier.fillMaxWidth(), color = Orange); statuses.forEach { label -> Text("$label · ${books.count { it.status == label }}", color = Muted) } } }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Pages logged", books.filter { it.type != "Audiobook" }.sumOf { it.progress.toLong() }.toString(), Modifier.weight(1f)); AnalyticsTile("Audio logged", "${books.filter { it.type == "Audiobook" }.sumOf { it.progress.toLong() } / 60}h", Modifier.weight(1f)) } }
+        item { LibraryChoice("Activity period", period, listOf("7 days", "30 days", "This year", "All time"), { period = it }) }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Recorded pages", pages.toString(), Modifier.weight(1f)); AnalyticsTile("Listening", "${minutes / 60}h ${minutes % 60}m", Modifier.weight(1f)) } }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Active days", active.toString(), Modifier.weight(1f)); AnalyticsTile("Pages / active day", if (active == 0) "0" else (pages / active).toString(), Modifier.weight(1f)) } }
+        item { AnalyticsPanel("Reading activity · last $chartDays days") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf("pages", "minutes").forEach { label -> FilterChip(unit == label, { unit = label }, label = { Text(label.replaceFirstChar { it.uppercase() }) }) } }
+            Text("Peak: $maxBar $unit".takeIf { daily.any { it > 0 } } ?: "No activity recorded", color = Muted)
+            Row(Modifier.fillMaxWidth().height(100.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) { daily.forEach { value -> Box(Modifier.weight(1f).fillMaxHeight(if (value == 0L) 0.02f else (value.toFloat()/maxBar).coerceIn(0.03f, 1f)).background(if (value == 0L) Muted.copy(alpha = 0.2f) else Orange, RoundedCornerShape(2.dp))) } }
+            Row { Text(today.minusDays((chartDays - 1).toLong()).toString(), color = Muted, fontSize = 11.sp); Spacer(Modifier.weight(1f)); Text("Today", color = Muted, fontSize = 11.sp) }
+        } }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Current streak", "$streak days", Modifier.weight(1f)); AnalyticsTile("Best streak", "$longest days", Modifier.weight(1f)) } }
+        item { AnalyticsPanel("Activity calendar · 12 weeks") {
+            val first = today.minusDays(83)
+            repeat(7) { row -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) { repeat(12) { col -> val day = first.plusDays((col * 7 + row).toLong()); Box(Modifier.weight(1f).aspectRatio(1f).background(if (day in days) Orange else Muted.copy(alpha = 0.12f), RoundedCornerShape(3.dp))) } } }
+            Text("Orange = recorded reading or listening · ${days.size} active days overall", color = Muted, fontSize = 12.sp)
+        } }
+        item { AnalyticsPanel("Daily goals") {
+            Text("Pages · $todayPages / $pageGoal"); LinearProgressIndicator(progress = { (todayPages.toFloat()/pageGoal).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth(), color = Orange)
+            Text("Listening · $todayMinutes / $minuteGoal min"); LinearProgressIndicator(progress = { (todayMinutes.toFloat()/minuteGoal).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth(), color = Orange)
+            TextButton(onClick = { pg = pageGoal.toString(); mg = minuteGoal.toString(); editGoals = true }) { Text("Edit goals") }
+        } }
+        item { AnalyticsPanel("Library breakdown") { categories.forEach { label -> AnalyticsBar(label, books.count { it.type == label }, books.size) } } }
+        item { AnalyticsPanel("Favorite genres by collection size") { if (genres.isEmpty()) Text("No genres recorded.", color = Muted); genres.forEach { AnalyticsBar(it.key.replaceFirstChar { c -> c.uppercase() }, it.value, books.size) }; Text("Books can belong to multiple genres.", color = Muted, fontSize = 12.sp) } }
+        item { AnalyticsPanel("Most collected authors") { if (authors.isEmpty()) Text("No authors recorded.", color = Muted); authors.forEach { AnalyticsBar(it.key.replaceFirstChar { c -> c.uppercase() }, it.value, books.size) } } }
+        item { AnalyticsPanel("Ratings") { Text(if (ratings.isEmpty()) "No ratings yet" else java.lang.String.format(java.util.Locale.getDefault(), "%.1f / 5 · %d rated", ratings.map { it.rating }.average(), ratings.size), color = Orange); (5 downTo 1).forEach { n -> AnalyticsBar("$n stars", ratings.count { it.rating == n }, ratings.size) } } }
+        item { AnalyticsPanel("Publication decades") { val decades = books.filter { it.year > 0 }.groupingBy { it.year / 10 * 10 }.eachCount().toSortedMap(); if (decades.isEmpty()) Text("No publication years recorded.", color = Muted); decades.forEach { (year, count) -> AnalyticsBar("${year}s", count, books.size) }; Text("${books.count { it.year == 0 }} unknown publication years", color = Muted) } }
+        item { AnalyticsPanel("Recent reading") { val recent = entries.sortedByDescending { it.second }.take(15); if (recent.isEmpty()) Text("No reading history yet.", color = Muted); recent.forEach { (book, day, entry) -> Text("${book.title} · +${entry.amount} ${entry.unit}"); Text(day.toString(), color = Muted, fontSize = 12.sp) } } }
+        item { Text("Collection totals reflect current saved progress. Activity, streaks and goals use recorded history only; earlier reading is not backfilled. Deleting a book removes its history.", color = Muted, fontSize = 12.sp) }
+    }
+    if (editGoals) AlertDialog(onDismissRequest = { editGoals = false }, title = { Text("Daily reading goals") }, text = { Column { OutlinedTextField(pg, { pg = it }, label = { Text("Pages per day") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)); OutlinedTextField(mg, { mg = it }, label = { Text("Minutes per day") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)) } }, confirmButton = { TextButton(enabled = (pg.toIntOrNull() ?: 0) in 1..10000 && (mg.toIntOrNull() ?: 0) in 1..10000, onClick = { pageGoal = pg.toInt(); minuteGoal = mg.toInt(); prefs.edit().putInt("analyticsPageGoal", pageGoal).putInt("analyticsMinuteGoal", minuteGoal).apply(); editGoals = false }) { Text("Save") } }, dismissButton = { TextButton(onClick = { editGoals = false }) { Text("Cancel") } })
+}
+@Composable private fun AnalyticsTile(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, color = Panel, shape = RoundedCornerShape(12.dp)) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) { Text(value, color = Orange, fontSize = 22.sp, fontWeight = FontWeight.Bold); Text(label, color = Muted, fontSize = 12.sp) } }
+}
+@Composable private fun AnalyticsPanel(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) { Text(title, fontWeight = FontWeight.Bold, fontSize = 17.sp); content() } }
+}
+@Composable private fun AnalyticsBar(label: String, count: Int, total: Int) {
+    Row { Text(label, Modifier.weight(1f)); Text(count.toString(), color = Orange) }
+    LinearProgressIndicator(progress = { if (total == 0) 0f else (count.toFloat()/total).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth(), color = Orange)
 }

@@ -107,3 +107,32 @@ internal fun findSeries(result: BookResult): SeriesInfo? {
     val key = result.workKey ?: return null
     return parseEditionSeries(fetchJson("https://openlibrary.org$key/editions.json?limit=50"), result.title)
 }
+
+internal data class WorkDetails(val key: String, val description: String, val year: Int?)
+internal data class AuthorProfile(val key: String, val name: String, val bio: String, val birth: String)
+private fun metadataText(value: Any?): String = when (value) {
+    is String -> value
+    is JSONObject -> value.optString("value")
+    else -> ""
+}
+internal fun loadWork(key: String?, title: String, author: String): WorkDetails? {
+    val resolved = key?.takeIf { it.matches(Regex("/works/OL[0-9]+W")) }
+        ?: searchOpenLibrary(title, SearchMode.Title).firstOrNull {
+            normalized(it.title) == normalized(title) && normalized(it.author) == normalized(author)
+        }?.workKey ?: return null
+    val data = fetchJson("https://openlibrary.org$resolved.json")
+    return WorkDetails(resolved, metadataText(data.opt("description")).take(16000), Regex("[0-9]{4}").find(data.optString("first_publish_date"))?.value?.toIntOrNull())
+}
+internal fun loadAuthor(name: String): AuthorProfile? {
+    val docs = fetchJson("https://openlibrary.org/search/authors.json?q=" + URLEncoder.encode(name, "UTF-8")).optJSONArray("docs") ?: return null
+    val matches = (0 until docs.length()).mapNotNull { docs.optJSONObject(it) }.filter { normalized(it.optString("name")) == normalized(name) }
+    val candidate = matches.singleOrNull() ?: return null
+    val key = candidate.optString("key").removePrefix("/authors/").takeIf { it.matches(Regex("OL[0-9]+A")) } ?: return null
+    val data = fetchJson("https://openlibrary.org/authors/$key.json")
+    return AuthorProfile(key, data.optString("name", name), metadataText(data.opt("bio")).take(16000), data.optString("birth_date"))
+}
+internal fun authorWorks(name: String, key: String?, page: Int): List<BookResult> {
+    val query = if (key != null && key.matches(Regex("OL[0-9]+A"))) "q=" + URLEncoder.encode("author_key:$key", "UTF-8") else "author=" + URLEncoder.encode(name, "UTF-8")
+    val fields = "key,title,author_name,first_publish_year,number_of_pages_median,cover_i,subject,series"
+    return parseSearchResults(fetchJson("https://openlibrary.org/search.json?$query&fields=$fields&limit=30&page=$page"))
+}
