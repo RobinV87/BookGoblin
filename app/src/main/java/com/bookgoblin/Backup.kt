@@ -24,7 +24,7 @@ import java.util.UUID
 
 private const val MAX_BACKUP = 50 * 1024 * 1024
 private const val MAX_COVER = 5 * 1024 * 1024
-private data class Preview(val books: JSONArray, val covers: Map<Int, ByteArray>)
+internal data class Preview(val books: JSONArray, val covers: Map<Int, ByteArray>)
 
 private fun readBounded(input: java.io.InputStream, max: Int): ByteArray {
     val out = ByteArrayOutputStream()
@@ -51,6 +51,10 @@ private fun makeBackup(context: Context, raw: String): ByteArray {
 }
 private fun parseBackup(context: Context, uri: Uri): Preview {
     val bytes = context.contentResolver.openInputStream(uri)?.use { readBounded(it, MAX_BACKUP) } ?: throw IOException("Could not open file.")
+    return parseBackupBytes(bytes)
+}
+internal fun parseBackupBytes(bytes: ByteArray): Preview {
+    require(bytes.size <= MAX_BACKUP) { "File is too large." }
     val root = JSONObject(bytes.toString(Charsets.UTF_8))
     require(root.getString("format") == "BookGoblin backup" && root.getInt("version") == 1) { "Unsupported backup format." }
     val books = root.getJSONArray("books")
