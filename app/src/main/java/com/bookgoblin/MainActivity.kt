@@ -696,7 +696,7 @@ private fun readJournal(array: JSONArray?): List<JournalNote> = if(array == null
                     OutlinedTextField(note.reference,{change(note.copy(reference=it))},Modifier.fillMaxWidth(),label={Text("Page / chapter / timestamp")})
                     OutlinedTextField(note.tags,{change(note.copy(tags=it))},Modifier.fillMaxWidth(),label={Text("Tags, comma separated")})
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        listOf("H1" to "\n# Heading\n","H2" to "\n## Heading\n","Bold" to "**bold**","Italic" to "*italic*","Quote" to "\n> Quote\n","List" to "\n- Item\n","Task" to "\n- [ ] Task\n","Code" to "\n"+Char(96)+"code"+Char(96)+"\n","Table" to "\n| Column | Value |\n| --- | --- |\n| Item | Value |\n").forEach { (label,insert) -> TextButton(onClick={change(note.copy(body=note.body+insert))}){Text(label)} }
+                        listOf("H1" to "\n# Heading\n","H2" to "\n## Heading\n","Bold" to "**bold**","Italic" to "*italic*","Quote" to "\n> Quote\n","List" to "\n- Item\n","Task" to "\n- [ ] Task\n","Code" to ("\n"+Char(96)+"code"+Char(96)+"\n"),"Table" to "\n| Column | Value |\n| --- | --- |\n| Item | Value |\n").forEach { (label,insert) -> TextButton(onClick={change(note.copy(body=note.body+insert))}){Text(label)} }
                     }
                     OutlinedTextField(note.body,{change(note.copy(body=it))},Modifier.fillMaxWidth(),label={Text("Markdown note")},minLines=12)
                 } else {
@@ -704,7 +704,7 @@ private fun readJournal(array: JSONArray?): List<JournalNote> = if(array == null
                     else MarkdownPreview(note.body)
                 }
                 Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(note.pinned,{change(note.copy(pinned=it))}); Text("Pinned"); Checkbox(note.spoiler,{change(note.copy(spoiler=it));reveal=false}); Text("Spoiler") }
-                Text("${note.body.trim().split(Regex(\"\\\\s+\")).count { it.isNotBlank() }} words",color=Muted)
+                Text(note.body.trim().split(Regex("\\s+")).count { it.isNotBlank() }.toString()+" words",color=Muted)
             }
             Row { TextButton(onClick={
                 val share=android.content.Intent(android.content.Intent.ACTION_SEND).apply { type="text/markdown";putExtra(android.content.Intent.EXTRA_TEXT,"# "+note.title+"\n\n"+note.reference+"\n\n"+note.body) };context.startActivity(android.content.Intent.createChooser(share,"Export Markdown"))
