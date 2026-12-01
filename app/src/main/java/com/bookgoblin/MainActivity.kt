@@ -130,7 +130,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
         if (wishlistMode) {
             if (books.any { sameWork(it, b) } || wishlist.any { sameWork(it, b) }) wishlistMessage = "Already in your library or wishlist."
             else { saveWishlist(wishlist + b.copy(wanted = true, progress = 0, history = emptyList(), status = "Want to read")); wishlistMessage = "Added to wishlist." }
-            wishlistMode = false; screen = "Wishlist"; return
+            wishlistMode = false; suggestedBook = null; screen = "Wishlist"; return
         }
         val previous = books.find { it.id == b.id }
         val delta = if (previous != null && previous.type == b.type) b.progress - previous.progress else 0
@@ -235,13 +235,13 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
                     }
                 }
                 "Author" -> AuthorBooks(authorPage, books, favoriteAuthors.any { it.equals(authorPage, true) }, { toggleAuthor(authorPage) }, onOpen = { selected = it.id; screen = "Detail" }, onBack = { screen = "Authors" }, onWish = { result -> wishlistMode = true; suggestedBook = result; selected = null; screen = "Edit" }, onAdd = { result ->
-                    suggestedBook = result; selected = null; screen = "Edit"
+                    wishlistMode = false; suggestedBook = result; selected = null; screen = "Edit"
                 })
                 "Series" -> LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { TextButton(onClick = { screen = "Detail" }) { Text("← Back") }; SectionTitle(seriesPage); Text("In your library", color = Orange) }
                     items(books.filter { it.series.equals(seriesPage, true) }.sortedBy { if (it.seriesNumber == 0) Int.MAX_VALUE else it.seriesNumber }) { entry -> BookRow(entry) { selected = entry.id; screen = "Detail" } }
                 }
-                "Stats" -> ReadingAnalytics(books, prefs)
+                "Stats" -> ReadingAnalytics(books, prefs, wishlist)
                 "Updates" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
                     BackupPanel(booksJson = { JSONArray().apply { (books + wishlist).forEach { put(it.json()) } }.toString() }, onRestore = { restored ->
                         val arr = JSONArray(restored); val next = List(arr.length()) { Book.read(arr.getJSONObject(it)) }
@@ -532,7 +532,7 @@ private fun tags(value: String) = value.split(",").map { it.trim() }.filter { it
     }
 }
 
-@Composable private fun ReadingAnalytics(books: List<Book>, prefs: android.content.SharedPreferences) {
+@Composable private fun ReadingAnalytics(books: List<Book>, prefs: android.content.SharedPreferences, wishlist: List<Book>) {
     val today = LocalDate.now()
     val entries = books.flatMap { b -> b.history.mapNotNull { e -> runCatching { LocalDate.parse(e.date) }.getOrNull()?.takeIf { !it.isAfter(today) && e.amount > 0 }?.let { Triple(b, it, e) } } }
     val days = entries.map { it.second }.toSet()
@@ -568,6 +568,7 @@ private fun tags(value: String) = value.split(",").map { it.trim() }.filter { it
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item { Text("READING ANALYTICS", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp); SectionTitle("Your reading stats"); Text("Collection and recorded activity", color = Muted) }
         item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Library", books.size.toString(), Modifier.weight(1f)); AnalyticsTile("Finished", finished.toString(), Modifier.weight(1f)); AnalyticsTile("Reading", books.count { it.status == "Reading" }.toString(), Modifier.weight(1f)) } }
+        item { AnalyticsPanel("Wishlist") { Text("${wishlist.size} wanted books", color = Orange); Text(java.text.NumberFormat.getCurrencyInstance(java.util.Locale.GERMANY).format(wishlist.filter { it.priceCents >= 0 }.sumOf { it.priceCents } / 100.0) + " estimated · ${wishlist.count { it.priceCents < 0 }} unpriced", color = Muted) } }
         item { AnalyticsPanel("Collection completion") { Text(if (books.isEmpty()) "0%" else "${finished * 100 / books.size}%", color = Orange, fontSize = 28.sp, fontWeight = FontWeight.Bold); LinearProgressIndicator(progress = { if (books.isEmpty()) 0f else finished.toFloat()/books.size }, modifier = Modifier.fillMaxWidth(), color = Orange); statuses.forEach { label -> Text("$label · ${books.count { it.status == label }}", color = Muted) } } }
         item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Pages logged", books.filter { it.type != "Audiobook" }.sumOf { it.progress.toLong() }.toString(), Modifier.weight(1f)); AnalyticsTile("Audio logged", "${books.filter { it.type == "Audiobook" }.sumOf { it.progress.toLong() } / 60}h", Modifier.weight(1f)) } }
         item { LibraryChoice("Activity period", period, listOf("7 days", "30 days", "This year", "All time"), { period = it }) }
