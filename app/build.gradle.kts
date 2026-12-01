@@ -7,8 +7,8 @@ val buildNumber = providers.gradleProperty("bookGoblinBuildNumber").map(String::
 val updateKey = providers.environmentVariable("BOOKGOBLIN_UPDATE_KEYSTORE")
 android {
     namespace = "com.bookgoblin"
-    compileSdk = 35
-    defaultConfig { applicationId = "com.bookgoblin"; minSdk = 26; targetSdk = 35; versionCode = buildNumber.get(); versionName = "0.1" }
+    compileSdk = 37
+    defaultConfig { applicationId = "com.bookgoblin"; minSdk = 26; targetSdk = 37; versionCode = buildNumber.get(); versionName = "0.1" }
     updateKey.orNull?.let { signingConfigs.getByName("debug").storeFile = file(it) }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

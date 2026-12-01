@@ -25,7 +25,7 @@ jobs:
       - name: Configure stable signing
         id: signing
         env:
-          UPDATE_KEY: ${{ secrets.BOOKGOBLIN_ANDROID_KEYSTORE_BASE64 }}
+          UPDATE_KEY: ${{ github.event_name != 'pull_request' && secrets.BOOKGOBLIN_ANDROID_KEYSTORE_BASE64 || '' }}
           PUBLISH: ${{ inputs.publish_release }}
         run: |
           if [[ -z "$UPDATE_KEY" ]]; then
