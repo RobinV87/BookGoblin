@@ -24,7 +24,7 @@ import java.util.UUID
 
 private const val MAX_BACKUP = 50 * 1024 * 1024
 private const val MAX_COVER = 5 * 1024 * 1024
-internal data class Preview(val books: JSONArray, val covers: Map<Int, ByteArray>)
+internal data class Preview(val books: JSONArray, val covers: Map<Int, ByteArray>, val settings: JSONObject? = null)
 
 internal fun readBounded(input: java.io.InputStream, max: Int): ByteArray {
     val out = ByteArrayOutputStream()
@@ -45,7 +45,12 @@ internal fun makeBackup(context: Context, raw: String): ByteArray {
             b.put("coverData", Base64.encodeToString(bytes, Base64.NO_WRAP)); b.put("cover", "")
         }
     }
-    val data = JSONObject().put("format", "BookGoblin backup").put("version", 1).put("books", books).toString().toByteArray(Charsets.UTF_8)
+    val prefs = context.getSharedPreferences("bookgoblin", Context.MODE_PRIVATE)
+    val settings = JSONObject()
+        .put("favoriteAuthors", JSONArray(prefs.getStringSet("favoriteAuthors", emptySet())?.toList() ?: emptyList<String>()))
+        .put("analyticsPageGoal", prefs.getInt("analyticsPageGoal", 20))
+        .put("analyticsMinuteGoal", prefs.getInt("analyticsMinuteGoal", 30))
+    val data = JSONObject().put("format", "BookGoblin backup").put("version", 2).put("books", books).put("settings", settings).toString().toByteArray(Charsets.UTF_8)
     require(data.size <= MAX_BACKUP) { "Backup exceeds the 50 MB limit." }
     return data
 }
@@ -56,7 +61,7 @@ private fun parseBackup(context: Context, uri: Uri): Preview {
 internal fun parseBackupBytes(bytes: ByteArray): Preview {
     require(bytes.size <= MAX_BACKUP) { "File is too large." }
     val root = JSONObject(bytes.toString(Charsets.UTF_8))
-    require(root.getString("format") == "BookGoblin backup" && root.getInt("version") == 1) { "Unsupported backup format." }
+    require(root.getString("format") == "BookGoblin backup" && root.getInt("version") in 1..2) { "Unsupported backup format." }
     val books = root.getJSONArray("books")
     require(books.length() <= 10000) { "Too many books." }
     val ids = mutableSetOf<String>(); val covers = mutableMapOf<Int, ByteArray>()
@@ -82,15 +87,24 @@ internal fun parseBackupBytes(bytes: ByteArray): Preview {
         require(history.length() <= 100000) { "Too many reading entries." }
         for (j in 0 until history.length()) { val e = history.getJSONObject(j); LocalDate.parse(e.getString("date")); require(e.getInt("amount") > 0 && e.getString("unit") in listOf("pages", "minutes")) { "Invalid reading history." } }
     }
-    return Preview(books, covers)
+    val settings = if (root.getInt("version") == 2) root.getJSONObject("settings") else null
+    if (settings != null) {
+        val authors = settings.getJSONArray("favoriteAuthors")
+        require(authors.length() <= 10000)
+        for (i in 0 until authors.length()) require(authors.get(i) is String)
+        require(settings.getInt("analyticsPageGoal") in 1..10000)
+        require(settings.getInt("analyticsMinuteGoal") in 1..10000)
+    }
+    BookCodec.decode(books.toString())
+    return Preview(books, covers, settings)
 }
 
 @Composable
-internal fun BackupPanel(booksJson: () -> String, onRestore: (String) -> Unit) {
+internal fun BackupPanel(booksJson: () -> String, onRestore: (String, JSONObject?) -> Unit) {
     val context = LocalContext.current; val scope = rememberCoroutineScope()
     var snapshots by remember { mutableStateOf<List<File>>(emptyList()) }; var message by remember { mutableStateOf("") }; var preview by remember { mutableStateOf<Preview?>(null) }; var busy by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { try { snapshots = withContext(Dispatchers.IO) { AutomaticBackups.list(context) } } catch (e: Exception) { message = e.message ?: "Cannot list backups." } }
-    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) { val raw = booksJson(); busy = true; scope.launch {
             try { withContext(Dispatchers.IO) { val data = makeBackup(context, raw); (context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot open destination")).use { it.write(data) } }; message = "Backup saved. Keep it somewhere private." }
             catch (e: Exception) { message = e.message ?: "Could not save backup." }; busy = false
@@ -100,10 +114,10 @@ internal fun BackupPanel(booksJson: () -> String, onRestore: (String) -> Unit) {
         if (uri != null) { busy = true; scope.launch { try { preview = withContext(Dispatchers.IO) { parseBackup(context, uri) }; message = "" } catch (_: Exception) { message = "Could not read this backup. Your current library has not changed." }; busy = false } }
     }
     Text("Backup & restore", style = MaterialTheme.typography.headlineSmall)
-    Text("Back up books, notes, history and chosen covers to a private file. Restore replaces this device’s library.")
+    Text("Export your library, saved covers, journals, reading history, wishlist, favourite authors and reading goals. Restore replaces this device’s library. Keep exported files private; they are not encrypted.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(enabled = !busy, onClick = { export.launch("BookGoblin-backup.json") }) { Text("Back up") }
-        OutlinedButton(enabled = !busy, onClick = { importer.launch(arrayOf("application/json", "text/*")) }) { Text("Restore") }
+        OutlinedButton(enabled = !busy, onClick = { export.launch("BookGoblin-backup.bookgoblin") }) { Text("Back up") }
+        OutlinedButton(enabled = !busy, onClick = { importer.launch(arrayOf("*/*")) }) { Text("Restore") }
     }
     Text("Automatic local backups", style = MaterialTheme.typography.titleMedium)
     Text("Seven daily and seven safety/manual snapshots. Uninstalling or clearing app data removes them; export a separate backup for device loss.")
@@ -133,7 +147,7 @@ internal fun BackupPanel(booksJson: () -> String, onRestore: (String) -> Unit) {
     if (message.isNotBlank()) Text(message)
     Spacer(Modifier.height(20.dp))
     preview?.let { candidate ->
-        AlertDialog(onDismissRequest = { preview = null }, title = { Text("Restore backup?") }, text = { Text("This file contains ${candidate.books.length()} books and ${candidate.covers.size} saved covers. Restoring replaces the library on this device. A safety snapshot will be created before replacement.") }, dismissButton = { TextButton(onClick = { preview = null }) { Text("Cancel") } }, confirmButton = { TextButton(onClick = {
+        AlertDialog(onDismissRequest = { preview = null }, title = { Text("Restore backup?") }, text = { Text("This file contains ${candidate.books.length()} books and ${candidate.covers.size} saved covers. Restoring replaces the library on this device. A safety snapshot will be created before replacement. Older backups do not contain reading goals or favourite authors.") }, dismissButton = { TextButton(onClick = { preview = null }) { Text("Cancel") } }, confirmButton = { TextButton(onClick = {
             preview = null; busy = true; scope.launch {
                 val staged = mutableListOf<File>()
                 try {
@@ -145,7 +159,7 @@ internal fun BackupPanel(booksJson: () -> String, onRestore: (String) -> Unit) {
                         candidate.books.toString()
                     }
                     check(booksJson() == before) { "Library changed during restore. Try again." }
-                    onRestore(restored); message = "Backup restored."
+                    onRestore(restored, candidate.settings); message = "Backup restored."
                     staged.clear()
                     snapshots = withContext(Dispatchers.IO) { AutomaticBackups.list(context) }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
