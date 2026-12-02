@@ -234,6 +234,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                         persist(next); books = next
                     }
                 }
+                "OptionsExport" -> OptionsPage(onBack = { screen = "Options" }) { LibraryExportPanel(books + wishlist) }
                 "OptionsUpdates" -> OptionsPage(onBack = { screen = "Options" }) { UpdatePanelContent() }
                 "OptionsAbout" -> OptionsPage(onBack = { screen = "Options" }) { OptionsAbout() }
                 "Detail" -> if (book != null) {
