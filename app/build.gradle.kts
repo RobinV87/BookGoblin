@@ -1,4 +1,5 @@
 plugins {
+    id("com.google.devtools.ksp")
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -10,7 +11,7 @@ val releaseStore = providers.environmentVariable("BOOKGOBLIN_RELEASE_KEYSTORE")
 android {
     namespace = "com.bookgoblin"
     compileSdk = 37
-    defaultConfig { applicationId = "com.bookgoblin"; minSdk = 26; targetSdk = 37; versionCode = buildNumber.get(); versionName = releaseName.get() }
+    defaultConfig { testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"; applicationId = "com.bookgoblin"; minSdk = 26; targetSdk = 37; versionCode = buildNumber.get(); versionName = releaseName.get() }
     signingConfigs {
         create("production") {
             releaseStore.orNull?.let { storeFile = file(it) }
@@ -27,7 +28,13 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 dependencies {
+    implementation("androidx.room:room-runtime:2.7.2")
+    implementation("androidx.room:room-ktx:2.7.2")
+    ksp("androidx.room:room-compiler:2.7.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("org.commonmark:commonmark:0.24.0")
     implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
