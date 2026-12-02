@@ -48,17 +48,46 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 @Composable internal fun Hero() {
-    Box(Modifier.fillMaxWidth().height(330.dp)) {
-        Image(painterResource(R.drawable.goblin_library), contentDescription = "A goblin reading in a cozy library", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x330D0906), Background), startY = 250f)))
-        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.Bottom) { Text("Book", color = Color(0xFFFFD8A7), fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2).sp); Text("Goblin", color = Orange, fontSize = 40.sp, fontWeight = FontWeight.Black, letterSpacing = (-2).sp) }
-            Icon(Icons.Default.MenuBook, contentDescription = null, tint = Orange, modifier = Modifier.size(30.dp))
-            Text("READ  •  LISTEN  •  TRACK  •  COLLECT", color = Color(0xFFFFD5AC), fontSize = 11.sp, letterSpacing = 1.sp)
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val heroHeight = (configuration.screenHeightDp * 0.32f).coerceIn(200f, 260f).dp
+    Box(Modifier.fillMaxWidth().height(heroHeight)) {
+        Image(
+            painterResource(R.drawable.goblin_library),
+            contentDescription = "A goblin reading in a cozy library",
+            contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+            0f to Color.Transparent, 0.48f to Color.Transparent,
+            0.78f to Color(0x990D0906), 1f to Background
+        )))
+        Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text("Book", color = Color(0xFFFFD8A7), fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.5).sp)
+                Text("Goblin", color = Orange, fontSize = 34.sp, fontWeight = FontWeight.Black, letterSpacing = (-1.5).sp)
+            }
+            Text("READ  •  LISTEN  •  TRACK  •  COLLECT", color = Color(0xFFFFD5AC),
+                fontSize = 10.sp, letterSpacing = 0.8.sp, textAlign = TextAlign.Center)
         }
     }
 }
-@Composable internal fun HomeTile(title: String, sub: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, featured: Boolean = false, click: () -> Unit) { Surface(modifier = modifier.height(120.dp).clickable(onClick = click), shape = RoundedCornerShape(16.dp), color = if (featured) Color(0xFF39200F) else Panel, border = BorderStroke(1.dp, if (featured) Orange else Color(0xFF403B37))) { Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Icon(icon, null, tint = Orange, modifier = Modifier.size(34.dp)); Spacer(Modifier.height(7.dp)); Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center); Text(sub, color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1) } } }
+
+@Composable internal fun HomeTile(title: String, sub: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, featured: Boolean = false, click: () -> Unit) {
+    Surface(modifier = modifier.heightIn(min = 100.dp).clickable(onClick = click),
+        shape = RoundedCornerShape(16.dp),
+        color = if (featured) Color(0xFF39200F) else Panel,
+        border = BorderStroke(1.dp, if (featured) Orange else Color(0xFF403B37))) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            Icon(icon, null, tint = Orange, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.height(5.dp))
+            Text(title, fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = TextAlign.Center)
+            Text(sub, color = Muted, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
 @Composable internal fun SectionTitle(s: String) { Text(s, fontSize = 21.sp, fontWeight = FontWeight.Bold) }
 @Composable internal fun Empty(s: String) { Text(s, color = Muted, modifier = Modifier.padding(vertical = 24.dp)) }
 @Composable internal fun Stat(label: String, value: String) { Surface(shape = RoundedCornerShape(14.dp), color = Panel, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color(0xFF39332E))) { Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(label); Text(value, color = Orange, fontWeight = FontWeight.Bold) } } }
