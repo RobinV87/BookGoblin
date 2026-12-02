@@ -32,6 +32,8 @@ internal fun OptionsScreen(backupWarning: String, onOpen: (String) -> Unit) {
                 OptionRow(Icons.Default.Backup, "Backup & restore", if (backupWarning.isBlank()) "Local snapshots and portable backups" else "Automatic backup needs attention") { onOpen("OptionsBackup") }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 OptionRow(Icons.Default.LibraryAdd, "Import library", "Goodreads and StoryGraph CSV") { onOpen("OptionsImport") }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                OptionRow(Icons.Default.SystemUpdate, "Export library", "Portable CSV spreadsheet") { onOpen("OptionsExport") }
             }
         }
         Text("APPLICATION", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
