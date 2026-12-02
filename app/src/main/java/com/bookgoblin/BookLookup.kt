@@ -7,7 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
 
-internal data class BookResult(val title: String, val author: String, val year: Int?, val pages: Int?, val coverUrl: String?, val genres: String, val workKey: String?, val seriesNames: List<String> = emptyList())
+internal data class BookResult(val title: String, val author: String, val year: Int?, val pages: Int?, val coverUrl: String?, val genres: String, val workKey: String?, val seriesNames: List<String> = emptyList(), val language: String = "", val publisher: String = "", val editionKey: String = "", val isbn: String = "")
 internal data class SeriesInfo(val name: String, val number: Int?)
 private fun fetchJson(url: String): JSONObject {
     val connection = URL(url).openConnection() as HttpURLConnection
@@ -66,7 +66,7 @@ internal fun rankBooks(results: List<BookResult>, query: String, mode: SearchMod
             }
         }
 }
-internal fun searchOpenLibrary(query: String, mode: SearchMode = SearchMode.All): List<BookResult> {
+internal fun searchOpenLibrary(query: String, mode: SearchMode = SearchMode.All, language: String = ""): List<BookResult> {
     val encoded = URLEncoder.encode(query.trim(), "UTF-8")
     val phrase = query.trim().replace("\\", "\\\\").replace("\"", "\\\"")
     val parameter = when (mode) {
@@ -76,7 +76,15 @@ internal fun searchOpenLibrary(query: String, mode: SearchMode = SearchMode.All)
         SearchMode.Series -> "q=" + URLEncoder.encode("series:\"$phrase\"", "UTF-8")
     }
     val fields = "key,title,author_name,first_publish_year,number_of_pages_median,cover_i,subject,series"
-    fun request(p: String) = parseSearchResults(fetchJson("https://openlibrary.org/search.json?$p&fields=$fields&limit=30"))
+    fun request(p: String): List<BookResult> {
+        val filtered = if (language.matches(Regex("[a-z]{3}"))) {
+            val term = java.net.URLDecoder.decode(p.substringAfter('='), "UTF-8")
+            val field = p.substringBefore('=')
+            val queryText = if (field == "q") term else "$field:\"" + term.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+            "q=" + URLEncoder.encode("($queryText) AND language:$language", "UTF-8")
+        } else p
+        return parseSearchResults(fetchJson("https://openlibrary.org/search.json?$filtered&fields=$fields&limit=30"))
+    }
     val results = if (mode == SearchMode.Series) {
         val direct = try { request(parameter) } catch (_: IOException) { emptyList() }
         if (direct.isEmpty()) request("q=$encoded") else direct
@@ -174,5 +182,8 @@ internal fun lookupIsbn(raw: String): BookResult? {
     val authors=e.optJSONArray("authors") ?: w?.optJSONArray("authors")
     val names=if(authors==null) "" else (0 until minOf(authors.length(),3)).mapNotNull{i->val a=authors.optJSONObject(i);val key=(a?.optJSONObject("author") ?: a)?.optString("key")?.takeIf{it.matches(Regex("/authors/OL[0-9]+A"))};key?.let{fetchJson("https://openlibrary.org$it.json").optString("name")}}.joinToString(", ")
     val cover=e.optJSONArray("covers")?.optLong(0)?.takeIf{it>0}
-    return BookResult(title,names,Regex("[0-9]{4}").find(e.optString("publish_date"))?.value?.toIntOrNull(),e.optInt("number_of_pages").takeIf{it>0},cover?.let{"https://covers.openlibrary.org/b/id/$it-M.jpg"} ?: "https://covers.openlibrary.org/b/isbn/$isbn-M.jpg?default=false","",work)
+    return BookResult(title,names,Regex("[0-9]{4}").find(e.optString("publish_date"))?.value?.toIntOrNull(),e.optInt("number_of_pages").takeIf{it>0},cover?.let{"https://covers.openlibrary.org/b/id/$it-M.jpg"} ?: "https://covers.openlibrary.org/b/isbn/$isbn-M.jpg?default=false","",work, language = e.optJSONArray("languages")?.optJSONObject(0)?.optString("key")?.substringAfterLast('/').orEmpty(), publisher = e.optJSONArray("publishers")?.optString(0).orEmpty(), editionKey = e.optString("key"), isbn = isbn)
 }
+
+internal val bookLanguages = linkedMapOf("" to "Unknown", "eng" to "English", "dut" to "Nederlands", "ger" to "Deutsch", "fre" to "Français", "spa" to "Español", "ita" to "Italiano", "por" to "Português", "jpn" to "日本語", "chi" to "中文", "pol" to "Polski", "rus" to "Русский", "ara" to "العربية")
+internal fun bookLanguageName(code: String): String = bookLanguages[code] ?: code

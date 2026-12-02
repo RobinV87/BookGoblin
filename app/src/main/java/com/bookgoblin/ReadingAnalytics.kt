@@ -102,6 +102,7 @@ import java.time.YearMonth
             TextButton(onClick = { pg = pageGoal.toString(); mg = minuteGoal.toString(); editGoals = true }) { Text("Edit goals") }
         } }
         item { AnalyticsPanel("Owned formats") { ownershipFormats.forEach { label -> AnalyticsBar(label,books.count { label in it.ownedFormats },books.size) } } }
+        item { AnalyticsPanel("Library by language") { books.groupingBy { it.language }.eachCount().entries.sortedByDescending { it.value }.forEach { AnalyticsBar(bookLanguageName(it.key), it.value, books.size) }; if (books.isEmpty()) Text("No books recorded.", color = Muted) } }
         item { AnalyticsPanel("Library breakdown") { categories.forEach { label -> AnalyticsBar(label, books.count { it.type == label }, books.size) } } }
         item { AnalyticsPanel("Favorite genres by collection size") { if (genres.isEmpty()) Text("No genres recorded.", color = Muted); genres.forEach { AnalyticsBar(it.key.replaceFirstChar { c -> c.uppercase() }, it.value, books.size) }; Text("Books can belong to multiple genres.", color = Muted, fontSize = 12.sp) } }
         item { AnalyticsPanel("Most collected authors") { if (authors.isEmpty()) Text("No authors recorded.", color = Muted); authors.forEach { AnalyticsBar(books.asSequence().flatMap { b -> tags(b.author).asSequence() }.firstOrNull { name -> name.equals(it.key, ignoreCase = true) } ?: it.key, it.value, books.size) } } }
