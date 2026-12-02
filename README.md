@@ -2,11 +2,11 @@
 
 An offline-first native Android library and reading tracker, inspired by the BookGoblin concept and built using FitGoblin's Android/Compose build foundation.
 
-## First milestone
+## Features
 
-Add, edit, search, filter and delete books, manga, comics and audiobooks. Record reading status, page or listening-minute progress and notes. Home shows currently reading items; Stats shows simple collection totals. The app starts with an empty library and works without an account or network.
+Add, edit, search, filter and delete books, manga, comics and audiobooks. Record reading status, page or listening-minute progress and notes. Home shows currently reading items; Stats includes reading analytics. Track physical and digital ownership, wishlists, favorite authors, series, custom lists, ratings and Scriptorium journal notes. Scan ISBN barcodes or look up books by ISBN. The app starts with an empty library and works without an account or network.
 
-Your library is stored locally in app-private storage. It does not sync, and uninstalling or clearing app data deletes it. Barcode lookup, streaks, challenges, audio playback and the shared Goblin backend are not implemented yet. Audiobook tracking records minutes; it does not play audio.
+Your library is stored locally in app-private storage. It does not sync, and uninstalling or clearing app data deletes it. Audio playback and the shared Goblin backend are not implemented. Audiobook tracking records minutes; it does not play audio.
 
 ## Build
 
@@ -21,6 +21,14 @@ A GitHub commit alone does not publish an update. The tag-based release procedur
 ## Book lookup and covers
 
 In Add Book, enter at least three characters of a title to search Open Library. Select a result to fill title and author, a representative page count (when available), and a cover. Open Library results may combine editions, so page counts and covers can differ from your copy; edit the fields as needed. Your search title is sent to Open Library. Covers are downloaded from Open Library the first time and kept in an up-to-150 MB image cache for faster repeat viewing. Cached covers can be shown offline, but Android may clear cached data and older entries are removed as the cache fills. Chosen cover photos remain in private app storage. You can choose your own cover image instead. Existing local covers and books still work without internet.
+
+## Import your existing library
+
+Export your library as CSV from Goodreads (My Books → Import and export) or StoryGraph (Manage Account → Export StoryGraph Library). In BookGoblin, open **Updates → Import library → Choose CSV file**. The app detects the source and previews new books, duplicates and invalid rows before saving.
+
+Imports run locally, without sending the CSV to a server. Existing library and wishlist entries are preserved; matching ISBNs or normalized title and author are skipped, including duplicates within the file. UTF-8 CSV files up to 10 MB are supported.
+
+Titles, authors, valid ISBNs, statuses, ratings, reviews, tags/shelves, available page counts and publication years are imported. Known owned formats are recorded when ownership is explicit. Dates, read counts and original fractional ratings are retained in notes; they do not create daily reading history. Fractional ratings round to whole stars, and did-not-finish maps to On hold. Unknown totals remain unknown; audiobook page counts are not treated as minutes. Covers, moods and other platform-specific fields are not imported. Keep the original CSV and make a JSON backup before importing.
 
 ## Library backup and reading history
 
