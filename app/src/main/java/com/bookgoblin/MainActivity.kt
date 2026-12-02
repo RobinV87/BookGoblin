@@ -48,10 +48,12 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 class MainActivity : ComponentActivity() {
+    private var repository: BookRepository? = null
+    override fun onDestroy() { repository?.close(); super.onDestroy() }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("bookgoblin", MODE_PRIVATE)
-        val repository = BookRepository(prefs)
+        val repository = BookRepository(applicationContext, prefs).also { this.repository = it }
         val initial = try { repository.load() } catch (_: Exception) { null }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Orange, background = Background, surface = Panel, onSurface = Color.White)) {
