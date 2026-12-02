@@ -24,7 +24,7 @@ In Add Book, enter at least three characters of a title to search Open Library. 
 
 ## Import your existing library
 
-Export your library as CSV from Goodreads (My Books → Import and export) or StoryGraph (Manage Account → Export StoryGraph Library). In BookGoblin, open **Updates → Import library → Choose CSV file**. The app detects the source and previews new books, duplicates and invalid rows before saving.
+Export your library as CSV from Goodreads (My Books → Import and export) or StoryGraph (Manage Account → Export StoryGraph Library). In BookGoblin, open **Options → Import library → Choose CSV file**. The app detects the source and previews new books, duplicates and invalid rows before saving.
 
 Imports run locally, without sending the CSV to a server. Existing library and wishlist entries are preserved; matching ISBNs or normalized title and author are skipped, including duplicates within the file. UTF-8 CSV files up to 10 MB are supported.
 
@@ -32,11 +32,11 @@ Titles, authors, valid ISBNs, statuses, ratings, reviews, tags/shelves, availabl
 
 ## Automatic local backups
 
-BookGoblin creates one validated daily snapshot while the app is running and retains the seven most recent daily snapshots plus seven safety/manual snapshots. Open **Updates → Backup & restore** to create or restore a local snapshot. A safety snapshot is required before CSV import or library replacement; if it fails, the operation stops. Snapshots include library entries and locally stored covers within the existing 50 MB backup limit. They are private to the app and are deleted when app data is cleared or the app is uninstalled. Export a separate JSON backup for device loss. No background scheduling while the app is closed is promised.
+BookGoblin creates one validated daily snapshot while the app is running and retains the seven most recent daily snapshots plus seven safety/manual snapshots. Open **Options → Backup & restore** to create or restore a local snapshot. A safety snapshot is required before CSV import or library replacement; if it fails, the operation stops. Snapshots include library entries and locally stored covers within the existing 50 MB backup limit. They are private to the app and are deleted when app data is cleared or the app is uninstalled. Export a separate JSON backup for device loss. No background scheduling while the app is closed is promised.
 
 ## Library backup and reading history
 
-Open **Updates → Backup & restore** to save a JSON backup with books, lists, ratings, reading history and locally selected covers (up to 50 MB total, 5 MB per cover). The file contains your notes and is not encrypted. Restore validates and previews the file before replacing this device's library. Back up the current library before restoring. Online cover links are included, but the cached online images are not; they need internet to load again.
+Open **Options → Backup & restore** to save a JSON backup with books, lists, ratings, reading history and locally selected covers (up to 50 MB total, 5 MB per cover). The file contains your notes and is not encrypted. Restore validates and previews the file before replacing this device's library. Back up the current library before restoring. Online cover links are included, but the cached online images are not; they need internet to load again.
 
 Use the book editor to assign favorites, comma-separated custom lists, series and series number, genre and a 1–5 star rating. Filter by list or series in My Library; Series orders books by series and number. Increasing existing progress records the increase on that day, in pages or audiobook minutes. Existing progress and new books' starting progress are not backfilled as reading history; reducing progress does not erase previous entries. Deleting a book also deletes its history. Stats show recorded activity separately from current progress.
 

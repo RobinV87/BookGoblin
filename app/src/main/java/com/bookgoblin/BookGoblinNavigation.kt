@@ -127,12 +127,12 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
         }
     }
     val book = books.find { it.id == selected }
-    BackHandler(enabled = screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection") { if (screen == "Collection") screen = "Home" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") "Authors" else if (screen == "Edit" && book != null) "Detail" else "Library" }
+    BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection") { if (screen.startsWith("Options")) screen = "Options" else if (screen == "Collection") screen = "Home" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") "Authors" else if (screen == "Edit" && book != null) "Detail" else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
         if (screen !in listOf("Edit", "Detail", "Journal")) NavigationBar(containerColor = Color(0xFF161616)) {
-            listOf("Home", "Library", "Add", "Stats", "Updates").forEach { tab ->
-                val icon = when (tab) { "Home" -> Icons.Default.Home; "Library" -> Icons.Default.MenuBook; "Add" -> Icons.Default.AddCircle; "Updates" -> Icons.Default.SystemUpdate; else -> Icons.Default.BarChart }
-                NavigationBarItem(selected = screen == tab, onClick = { if (tab == "Add") { selected = null; screen = "Edit" } else screen = tab }, icon = { Icon(icon, contentDescription = null) }, label = { Text(tab) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Orange, selectedTextColor = Orange, indicatorColor = Panel))
+            listOf("Home", "Library", "Add", "Stats", "Options").forEach { tab ->
+                val icon = when (tab) { "Home" -> Icons.Default.Home; "Library" -> Icons.Default.MenuBook; "Add" -> Icons.Default.AddCircle; "Options" -> Icons.Default.Settings; else -> Icons.Default.BarChart }
+                NavigationBarItem(selected = screen == tab || (tab == "Options" && screen.startsWith("Options")), onClick = { if (tab == "Add") { selected = null; screen = "Edit" } else screen = tab }, icon = { Icon(icon, contentDescription = null) }, label = { Text(tab) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Orange, selectedTextColor = Orange, indicatorColor = Panel))
             }
         }
     }) { padding ->
@@ -220,18 +220,22 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                     items(books.filter { it.series.equals(seriesPage, true) }.sortedBy { if (it.seriesNumber == 0) Int.MAX_VALUE else it.seriesNumber }) { entry -> BookRow(entry) { selected = entry.id; screen = "Detail" } }
                 }
                 "Stats" -> ReadingAnalytics(books, prefs, wishlist)
-                "Updates" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                "Options" -> OptionsScreen(backupWarning) { screen = it }
+                "OptionsBackup" -> OptionsPage(onBack = { screen = "Options" }) {
                     if (backupWarning.isNotBlank()) Text("Automatic backup: " + backupWarning, color = MaterialTheme.colorScheme.error)
-                    BackupPanel(booksJson = { JSONArray().apply { (books + wishlist).forEach { put(it.json()) } }.toString() }, onRestore = { restored ->
-                        val arr = JSONArray(restored); val next = List(arr.length()) { Book.read(arr.getJSONObject(it)) }
+                    BackupPanel(booksJson = { BookCodec.encode(books + wishlist) }, onRestore = { restored ->
+                        val next = BookCodec.decode(restored)
                         persistAll(next); books = next.filterNot { it.wanted }; wishlist = next.filter { it.wanted }; selected = null
                     })
+                }
+                "OptionsImport" -> OptionsPage(onBack = { screen = "Options" }) {
                     LibraryImportPanel(books + wishlist) { imported ->
                         val next = books + imported
                         persist(next); books = next
                     }
-                    UpdatePanelContent()
                 }
+                "OptionsUpdates" -> OptionsPage(onBack = { screen = "Options" }) { UpdatePanelContent() }
+                "OptionsAbout" -> OptionsPage(onBack = { screen = "Options" }) { OptionsAbout() }
                 "Detail" -> if (book != null) {
                     BookDetailScreen(
                         book = book,
