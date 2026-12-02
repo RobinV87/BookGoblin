@@ -61,6 +61,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     fun sameWork(a: Book, b: Book): Boolean = (a.workKey.isNotBlank() && a.workKey == b.workKey) || (a.title.trim().equals(b.title.trim(), true) && a.author.trim().equals(b.author.trim(), true))
     var favoriteAuthors by remember { mutableStateOf(prefs.getStringSet("favoriteAuthors", emptySet())?.toSet() ?: emptySet()) }
     var authorPage by remember { mutableStateOf("") }
+    var authorReturn by remember { mutableStateOf("Authors") }
     var seriesPage by remember { mutableStateOf("") }
     val metadataScope = rememberCoroutineScope()
     var metadataStatus by remember { mutableStateOf("") }
@@ -132,7 +133,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
         }
     }
     val book = books.find { it.id == selected }
-    BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection") { if (screen.startsWith("Options")) screen = "Options" else if (screen == "Collection") screen = "Home" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") "Authors" else if (screen == "Edit" && book != null) "Detail" else "Library" }
+    BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection") { if (screen.startsWith("Options")) screen = "Options" else if (screen == "Collection") screen = "Home" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") authorReturn else if (screen == "Edit" && book != null) "Detail" else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
         if (screen !in listOf("Edit", "Detail", "Journal")) NavigationBar(containerColor = Color(0xFF161616)) {
             listOf("Home", "Library", "Add", "Stats", "Options").forEach { tab ->
@@ -203,7 +204,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                     LazyVerticalGrid(columns = GridCells.Adaptive(105.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 16.dp)) { items(visible, key = { it.id }) { b -> BookCard(b) { selected = b.id; screen = "Detail" } } }
                 }
                 "Journal" -> JournalScreen(books, journalBook, onBack = { screen = if (journalBook == null) "Home" else "Detail" }, onUpdate = { id, notes -> val next = books.map { if (it.id == id) it.copy(journal = notes) else it }; persist(next); books = next })
-                "Wishlist" -> WishlistScreen(wishlist, wishlistMessage, onAdd = { wishlistMode = true; suggestedBook = null; selected = null; screen = "Edit" }, onChange = { entry -> saveWishlist(wishlist.map { if (it.id == entry.id) entry else it }) }, onRemove = { entry -> saveWishlist(wishlist.filterNot { it.id == entry.id }) }, onAcquire = { entry ->
+                "Wishlist" -> WishlistScreen(wishlist, wishlistMessage, onAuthor = { name -> authorReturn = "Wishlist"; authorPage = name; screen = "Author" }, onAdd = { wishlistMode = true; suggestedBook = null; selected = null; screen = "Edit" }, onChange = { entry -> saveWishlist(wishlist.map { if (it.id == entry.id) entry else it }) }, onRemove = { entry -> saveWishlist(wishlist.filterNot { it.id == entry.id }) }, onAcquire = { entry ->
                     if (books.any { sameWork(it, entry) }) wishlistMessage = "Already owned. Remove the wishlist entry if desired."
                     else { val next = books + entry.copy(wanted = false, status = "Want to read"); val remaining = wishlist.filterNot { it.id == entry.id }; persistAll(next + remaining); books = next; wishlist = remaining; wishlistMessage = "Moved to library." }
                 })
@@ -212,12 +213,12 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                     val names = (favoriteAuthors + books.map { it.author.trim() }.filter { it.isNotBlank() }).distinctBy { it.lowercase() }.sortedWith(compareBy<String> { name -> favoriteAuthors.none { it.equals(name, true) } }.thenBy { it.lowercase() })
                     items(names) { name ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(name, Modifier.weight(1f).clickable { authorPage = name; screen = "Author" })
+                            Text(name, Modifier.weight(1f).clickable { authorReturn = "Authors"; authorPage = name; screen = "Author" })
                             TextButton(onClick = { toggleAuthor(name) }) { Text(if (favoriteAuthors.any { it.equals(name, true) }) "★" else "☆") }
                         }
                     }
                 }
-                "Author" -> AuthorBooks(authorPage, books, favoriteAuthors.any { it.equals(authorPage, true) }, { toggleAuthor(authorPage) }, onOpen = { selected = it.id; screen = "Detail" }, onBack = { screen = "Authors" }, onWish = { result -> wishlistMode = true; suggestedBook = result; selected = null; screen = "Edit" }, onAdd = { result ->
+                "Author" -> AuthorBooks(authorPage, books, favoriteAuthors.any { it.equals(authorPage, true) }, { toggleAuthor(authorPage) }, onOpen = { selected = it.id; screen = "Detail" }, onBack = { screen = authorReturn }, onWish = { result -> wishlistMode = true; suggestedBook = result; selected = null; screen = "Edit" }, onAdd = { result ->
                     wishlistMode = false; suggestedBook = result; selected = null; screen = "Edit"
                 })
                 "Series" -> LazyColumn(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -269,7 +270,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                         onBack = { screen = "Library" },
                         onEdit = { screen = "Edit" },
                         onDelete = { confirmDelete = true },
-                        onAuthor = { authorPage = book.author; screen = "Author" },
+                        onAuthor = { authorReturn = "Detail"; authorPage = book.author; screen = "Author" },
                         onFavoriteAuthor = { toggleAuthor(book.author) },
                         onSeries = { seriesPage = book.series; screen = "Series" },
                         onRefresh = {
