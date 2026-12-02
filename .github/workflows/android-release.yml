@@ -67,9 +67,10 @@ jobs:
           import json, re, sys
           versions = [int(m.group(1)) for item in json.load(open(sys.argv[2])) if (m := re.fullmatch(r'android-build-([1-9][0-9]*)', item['tagName']))]
           latest = max([19] + versions)
-          tags = [int(m.group(1)) for line in open(sys.argv[3]) if (m := re.search(r'refs/tags/android-build-([1-9][0-9]*)
-          if build <= latest:
-              raise SystemExit('Build number must exceed every published release.')
+          tags = [int(line.strip().split("android-build-")[-1]) for line in open(sys.argv[3]) if line.strip().split("android-build-")[-1].isdigit()]
+          build = max([latest] + tags) + 1 if int(sys.argv[1]) == 0 else int(sys.argv[1])
+          if build > 999999999 or build <= latest:
+              raise SystemExit('Invalid or already published build number.')
           print(build)
           PY
           )
@@ -130,68 +131,6 @@ jobs:
           else
             gh release create "$TAG_NAME" BookGoblin-Android.apk BookGoblin-Android.apk.sha256 --verify-tag --title "BookGoblin 0.2.$BUILD_CODE" --generate-notes
           fi
-      - name: Remove signing material
-        if: always()
-        run: rm -f "$RUNNER_TEMP/bookgoblin.keystore"
-, line.strip()))]
-          build = max([latest] + tags) + 1 if int(sys.argv[1]) == 0 else int(sys.argv[1])
-          if build > 999999999:
-              raise SystemExit('Build number exceeds supported range.')
-          if build <= latest:
-              raise SystemExit('Build number must exceed every published release.')
-          print(build)
-          PY
-          )
-          echo "BUILD_CODE=$build" >> "$GITHUB_ENV"
-      - name: Prepare signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.BOOKGOBLIN_ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          test -n "$KEYSTORE_B64" || { echo '::error::Missing release signing secrets'; exit 1; }
-          umask 077
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/bookgoblin.keystore"
-          test -s "$RUNNER_TEMP/bookgoblin.keystore"
-          echo "BOOKGOBLIN_RELEASE_KEYSTORE=$RUNNER_TEMP/bookgoblin.keystore" >> "$GITHUB_ENV"
-      - name: Build signed release
-        run: ./gradlew "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
-      - name: Verify package and installed certificate continuity
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          apk=app/build/outputs/apk/release/app-release.apk
-          tools="$ANDROID_HOME/build-tools/35.0.0"
-          "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/candidate-signature.txt"
-          gh release download android-build-19 --pattern BookGoblin-Android.apk --dir "$RUNNER_TEMP/reference"
-          echo '42328cb794061d648590fc2535fcf82d9aace24c921c9481688e371f91632be4  '"$RUNNER_TEMP/reference/BookGoblin-Android.apk" | sha256sum --check
-          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/reference/BookGoblin-Android.apk" > "$RUNNER_TEMP/reference-signature.txt"
-          test "$(grep -c 'certificate SHA-256 digest:' "$RUNNER_TEMP/reference-signature.txt")" -eq 1
-          test "$(grep -c 'certificate SHA-256 digest:' "$RUNNER_TEMP/candidate-signature.txt")" -eq 1
-          reference=$(grep 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/reference-signature.txt" | head -1)
-          candidate=$(grep 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/candidate-signature.txt" | head -1)
-          test -n "$reference" && test "$reference" = "$candidate" || { echo '::error::Signing certificate differs from build 19'; exit 1; }
-          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='com.bookgoblin' versionCode='$BUILD_CODE' versionName='0.2.$BUILD_CODE'" "$RUNNER_TEMP/badging.txt"
-          if "$tools/aapt" dump badging "$apk" | grep -q '^application-debuggable'; then echo '::error::Release is debuggable'; exit 1; fi
-          cp "$apk" BookGoblin-Android.apk
-          sha256sum BookGoblin-Android.apk > BookGoblin-Android.apk.sha256
-      - name: Save verification APK
-        if: inputs.verify_only
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: BookGoblin-release-verification
-          path: |
-            BookGoblin-Android.apk
-            BookGoblin-Android.apk.sha256
-          if-no-files-found: error
-      - name: Publish stable release
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG_NAME: ${{ github.ref_name }}
-        run: gh release create "$TAG_NAME" BookGoblin-Android.apk BookGoblin-Android.apk.sha256 --verify-tag --title "BookGoblin 0.2.$BUILD_CODE" --generate-notes
       - name: Remove signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/bookgoblin.keystore"
