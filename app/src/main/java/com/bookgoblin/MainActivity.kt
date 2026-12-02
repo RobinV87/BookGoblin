@@ -159,7 +159,7 @@ private fun App(initial: List<Book>, prefs: android.content.SharedPreferences, p
     val book = books.find { it.id == selected }
     BackHandler(enabled = screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection") { if (screen == "Collection") screen = "Home" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") "Authors" else if (screen == "Edit" && book != null) "Detail" else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
-        if (screen !in listOf("Edit", "Detail")) NavigationBar(containerColor = Color(0xFF161616)) {
+        if (screen !in listOf("Edit", "Detail", "Journal")) NavigationBar(containerColor = Color(0xFF161616)) {
             listOf("Home", "Library", "Add", "Stats", "Updates").forEach { tab ->
                 val icon = when (tab) { "Home" -> Icons.Default.Home; "Library" -> Icons.Default.MenuBook; "Add" -> Icons.Default.AddCircle; "Updates" -> Icons.Default.SystemUpdate; else -> Icons.Default.BarChart }
                 NavigationBarItem(selected = screen == tab, onClick = { if (tab == "Add") { selected = null; screen = "Edit" } else screen = tab }, icon = { Icon(icon, contentDescription = null) }, label = { Text(tab) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Orange, selectedTextColor = Orange, indicatorColor = Panel))
@@ -725,32 +725,8 @@ private fun readJournal(array: JSONArray?): List<JournalNote> = if(array == null
     fun close() { if(active!=null) { active=null; preview=false } else onBack() }
     BackHandler { close() }
     if(note!=null) {
-        Column(Modifier.fillMaxSize().padding(16.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically) { TextButton(onClick={close()}) { Text("← Notes") }; Spacer(Modifier.weight(1f)); Text("Saved locally",color=Muted,fontSize=12.sp) }
-            Text(currentBook?.title.orEmpty(),color=Orange)
-            Row { FilterChip(!preview,{preview=false},label={Text("Markdown")}); Spacer(Modifier.width(8.dp)); FilterChip(preview,{preview=true},label={Text("Preview")}) }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                if(!preview) {
-                    OutlinedTextField(note.title,{change(note.copy(title=it))},Modifier.fillMaxWidth(),label={Text("Title")})
-                    OutlinedTextField(note.reference,{change(note.copy(reference=it))},Modifier.fillMaxWidth(),label={Text("Page / chapter / timestamp")})
-                    OutlinedTextField(note.tags,{change(note.copy(tags=it))},Modifier.fillMaxWidth(),label={Text("Tags, comma separated")})
-                    Row(Modifier.horizontalScroll(rememberScrollState())) {
-                        listOf("H1" to "\n# Heading\n","H2" to "\n## Heading\n","Bold" to "**bold**","Italic" to "*italic*","Quote" to "\n> Quote\n","List" to "\n- Item\n","Task" to "\n- [ ] Task\n","Code" to ("\n"+Char(96)+"code"+Char(96)+"\n"),"Table" to "\n| Column | Value |\n| --- | --- |\n| Item | Value |\n").forEach { (label,insert) -> TextButton(onClick={change(note.copy(body=note.body+insert))}){Text(label)} }
-                    }
-                    OutlinedTextField(note.body,{change(note.copy(body=it))},Modifier.fillMaxWidth(),label={Text("Markdown note")},minLines=12)
-                } else {
-                    if(note.spoiler && !reveal) TextButton(onClick={reveal=true}){Text("Reveal spoiler")}
-                    else MarkdownPreview(note.body)
-                }
-                Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(note.pinned,{change(note.copy(pinned=it))}); Text("Pinned"); Checkbox(note.spoiler,{change(note.copy(spoiler=it));reveal=false}); Text("Spoiler") }
-                Text(note.body.trim().split(Regex("\\s+")).count { it.isNotBlank() }.toString()+" words",color=Muted)
-            }
-            Row { TextButton(onClick={
-                val share=android.content.Intent(android.content.Intent.ACTION_SEND).apply { type="text/markdown";putExtra(android.content.Intent.EXTRA_TEXT,"# "+note.title+"\n\n"+note.reference+"\n\n"+note.body) };context.startActivity(android.content.Intent.createChooser(share,"Export Markdown"))
-            }){Text("Share Markdown")}; TextButton(onClick={remove=true}){Text("Delete")} }
-            val export=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri -> if(uri!=null) runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(("# "+note.title+"\n\n"+note.reference+"\n\n"+note.body).toByteArray(Charsets.UTF_8)) } } }
-            TextButton(onClick={export.launch(note.title.ifBlank{"note"}.replace(Regex("[^\\p{L}\\p{N}_ -]"),"_")+".md")}){Text("Save .md file")}
-        }
+        JournalWritingEditor(note, currentBook?.title.orEmpty(), preview, { preview=it }, reveal, { reveal=true },
+            onClose={close()}, onChange={change(it)}, onDelete={remove=true})
         if(remove) AlertDialog(onDismissRequest={remove=false},title={Text("Delete note?")},confirmButton={TextButton(onClick={currentBook?.let{onUpdate(it.id,it.journal.filterNot{n->n.id==note.id})};active=null;remove=false}){Text("Delete")}},dismissButton={TextButton(onClick={remove=false}){Text("Cancel")}})
     } else {
         LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
