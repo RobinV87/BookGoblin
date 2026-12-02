@@ -156,12 +156,12 @@ private fun QuickProgressDialog(book: Book, onDismiss: () -> Unit, onSave: (Int,
     var input by remember(book.id) { mutableStateOf(book.progress.toString()) }
     var status by remember(book.id) { mutableStateOf(if (book.status in listOf("Want to read", "On hold")) "Reading" else book.status) }
     val value = input.toIntOrNull()
-    val valid = value != null && value >= 0 && (book.total == 0 || value <= book.total)
+    val valid = value != null && value >= 0 && (book.total == 0 || value <= book.total) && (status != "Finished" || book.total == 0 || value == book.total)
     val unit = if (book.type == "Audiobook") "minutes" else "pages"
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Update reading progress") }, text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(value = input, onValueChange = { input = it }, label = { Text("Total $unit completed") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = !valid, modifier = Modifier.fillMaxWidth())
-            if (!valid) Text(if (book.total > 0) "Enter 0–${book.total}." else "Enter a non-negative whole number.", color = MaterialTheme.colorScheme.error)
+            if (!valid) Text(if (status == "Finished" && book.total > 0) "Finished requires ${book.total} $unit." else if (book.total > 0) "Enter 0–${book.total}." else "Enter a non-negative whole number.", color = MaterialTheme.colorScheme.error)
             statuses.forEach { option ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { status = option; if (option == "Finished" && book.total > 0) input = book.total.toString() }) {
                     RadioButton(selected = status == option, onClick = { status = option; if (option == "Finished" && book.total > 0) input = book.total.toString() })
