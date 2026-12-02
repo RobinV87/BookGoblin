@@ -52,7 +52,13 @@ import java.time.YearMonth
     var author by remember(existing?.id) { mutableStateOf(existing?.author ?: suggestion?.author ?: "") }
     var type by remember(existing?.id) { mutableStateOf(existing?.type ?: "Book") }
     var ownedFormats by remember(existing?.id) { mutableStateOf(existing?.ownedFormats ?: emptySet<String>()) }
-    var isbn by remember(existing?.id) { mutableStateOf(existing?.isbn ?: "") }
+    var isbn by remember(existing?.id) { mutableStateOf(existing?.isbn ?: suggestion?.isbn ?: "") }
+    var language by remember(existing?.id) { mutableStateOf(existing?.language ?: suggestion?.language.orEmpty()) }
+    var publisher by remember(existing?.id) { mutableStateOf(existing?.publisher ?: suggestion?.publisher.orEmpty()) }
+    var editionKey by remember(existing?.id) { mutableStateOf(existing?.editionKey ?: suggestion?.editionKey.orEmpty()) }
+    var originalTitle by remember(existing?.id) { mutableStateOf(existing?.originalTitle.orEmpty()) }
+    var translator by remember(existing?.id) { mutableStateOf(existing?.translator.orEmpty()) }
+    var searchLanguage by remember { mutableStateOf("") }
     var status by remember(existing?.id) { mutableStateOf(existing?.status ?: "Want to read") }
     var progress by remember(existing?.id) { mutableStateOf(existing?.progress?.toString() ?: "0") }
     var total by remember(existing?.id) { mutableStateOf(existing?.total?.takeIf { it > 0 }?.toString() ?: "") }
@@ -82,14 +88,14 @@ import java.time.YearMonth
     val lookupScope = rememberCoroutineScope()
     var selectedLookup by remember { mutableStateOf(0) }
     var detailStatus by remember { mutableStateOf("") }
-    LaunchedEffect(searchQuery, searchMode, lookupEnabled) {
+    LaunchedEffect(searchQuery, searchMode, lookupEnabled, searchLanguage) {
         val query = searchQuery.trim()
         results = emptyList()
         if (!lookupEnabled || query.length < 3) { lookupStatus = ""; return@LaunchedEffect }
         lookupStatus = "Searching Open Library…"
         delay(700)
         try {
-            results = withContext(Dispatchers.IO) { searchOpenLibrary(query, searchMode) }
+            results = withContext(Dispatchers.IO) { searchOpenLibrary(query, searchMode, searchLanguage) }
             showResults = true
             lookupStatus = if (results.isEmpty()) "No results found. You can enter the details yourself." else "Choose a matching book"
         } catch (_: java.io.IOException) { lookupStatus = "Search unavailable. Check your connection or enter details manually."; showResults = false }
@@ -107,7 +113,7 @@ import java.time.YearMonth
         lookupScope.launch {
             try { val result=withContext(Dispatchers.IO){lookupIsbn(code)}
                 if(result==null)error="No edition found for ISBN" else {
-                    title=result.title;author=result.author;workKey=result.workKey.orEmpty();description="";year=result.year?.toString().orEmpty()
+                    title=result.title;author=result.author;language=result.language;publisher=result.publisher;editionKey=result.editionKey;workKey=result.workKey.orEmpty();description="";year=result.year?.toString().orEmpty()
                     if(type!="Audiobook" && total.isBlank())total=result.pages?.toString().orEmpty()
                     if(!coverLocked && result.coverUrl!=null)cover=result.coverUrl
                     ownedFormats=ownedFormats+"Physical (other)";lookupEnabled=false;showResults=false
@@ -140,6 +146,10 @@ import java.time.YearMonth
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SearchMode.entries.forEach { mode -> FilterChip(searchMode == mode, { searchMode = mode; lookupEnabled = true; selectedLookup++; detailStatus = "" }, label = { Text(mode.name) }) }
         }
+        LibraryChoice("Search language", if (searchLanguage.isBlank()) "All languages" else bookLanguageName(searchLanguage), listOf("All languages") + bookLanguages.filterKeys { it.isNotBlank() }.values, { choice ->
+            searchLanguage = bookLanguages.entries.firstOrNull { it.value == choice }?.key.orEmpty()
+            lookupEnabled = true
+        })
         OutlinedTextField(searchQuery, { searchQuery = it; lookupEnabled = true; selectedLookup++; detailStatus = "" }, Modifier.fillMaxWidth(), label = { Text(if (searchMode == SearchMode.All) "Search books" else "Search by " + searchMode.name.lowercase()) }, singleLine = true)
         Text(if (searchMode == SearchMode.Series) "Series matches depend on Open Library metadata; other related books may appear." else "Search Open Library by title, author or series.", color = Muted, fontSize = 12.sp)
         OutlinedButton(enabled=!isbnBusy,onClick={scanner.launch(com.journeyapps.barcodescanner.ScanOptions().apply{setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.EAN_13);setPrompt("Scan book ISBN barcode");setBeepEnabled(false);setOrientationLocked(false)})}){Text("Scan ISBN barcode")}
@@ -155,6 +165,7 @@ import java.time.YearMonth
                     title = result.title
                     searchQuery = result.title
                     author = result.author
+                    language = result.language; publisher = result.publisher; editionKey = result.editionKey; isbn = result.isbn
                     workKey = result.workKey ?: ""
                     description = ""
                     year = result.year?.takeIf { it in 1..9999 }?.toString() ?: ""
@@ -206,6 +217,11 @@ import java.time.YearMonth
         val unit = if (type == "Audiobook") "minutes" else "pages"
         OutlinedTextField(progress, { progress = it }, Modifier.fillMaxWidth(), label = { Text("Current $unit") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(total, { total = it }, Modifier.fillMaxWidth(), label = { Text("Total $unit (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+        SectionTitle("Edition information")
+        LibraryChoice("Book language", bookLanguageName(language), (bookLanguages.values + bookLanguageName(language)).distinct(), { choice -> language = bookLanguages.entries.firstOrNull { it.value == choice }?.key ?: language })
+        OutlinedTextField(originalTitle, { originalTitle = it }, Modifier.fillMaxWidth(), label = { Text("Original title (optional)") })
+        OutlinedTextField(publisher, { publisher = it }, Modifier.fillMaxWidth(), label = { Text("Publisher (optional)") })
+        OutlinedTextField(translator, { translator = it }, Modifier.fillMaxWidth(), label = { Text("Translator (optional)") })
         SectionTitle("Book information")
         OutlinedTextField(series, { series = it }, Modifier.fillMaxWidth(), label = { Text("Series (optional)") }, singleLine = true)
         OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Book description") }, minLines = 3, maxLines = 6)
@@ -223,7 +239,7 @@ import java.time.YearMonth
             val p = progress.toIntOrNull(); val t = if (total.isBlank()) 0 else total.toIntOrNull(); val sn = if (seriesNumber.isBlank()) 0 else seriesNumber.toIntOrNull()
             error = when { title.isBlank() -> "Please enter a title."; p == null || p < 0 || t == null || t < 0 -> "Enter valid non-negative whole numbers."; sn == null || sn < 0 -> "Enter a valid series number."; t > 0 && p > t -> "Progress cannot exceed the total."; else -> "" }
             if (year.isNotBlank() && year.toIntOrNull()?.let { it in 1..9999 } != true) error = "Enter a valid publication year."
-            if (error.isEmpty() && p != null && t != null && sn != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover, series.trim(), sn, genre.trim(), rating, favorite, lists.trim(), existing?.history ?: emptyList(), year.toIntOrNull() ?: 0, workKey, description.trim(), coverLocked = coverLocked, ownedFormats = ownedFormats, isbn = isbn))
+            if (error.isEmpty() && p != null && t != null && sn != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover, series.trim(), sn, genre.trim(), rating, favorite, lists.trim(), existing?.history ?: emptyList(), year.toIntOrNull() ?: 0, workKey, description.trim(), coverLocked = coverLocked, ownedFormats = ownedFormats, isbn = isbn, language = language, publisher = publisher.trim(), editionKey = editionKey, originalTitle = originalTitle.trim(), translator = translator.trim(), journal = existing?.journal ?: emptyList(), wanted = existing?.wanted ?: false, priority = existing?.priority ?: "Normal", priceCents = existing?.priceCents ?: -1, purchaseLink = existing?.purchaseLink.orEmpty(), preferredFormat = existing?.preferredFormat.orEmpty()))
         }, modifier = Modifier.fillMaxWidth()) { Text("Save book") }
         TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
     }
