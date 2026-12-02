@@ -8,6 +8,7 @@ import java.util.UUID
 
 internal object AutomaticBackups {
     private val lock = Any()
+    private var verifiedDay: String? = null
     private fun folder(context: Context) = File(context.noBackupFilesDir, "library-snapshots").apply {
         check(isDirectory || mkdirs()) { "Cannot create backup directory." }
     }
@@ -22,7 +23,8 @@ internal object AutomaticBackups {
         val name = if (kind == "daily") "daily-$day.json" else "$kind-$day-${System.currentTimeMillis()}-${UUID.randomUUID()}.json"
         val file = File(folder(context), name)
         if (kind == "daily" && file.isFile) {
-            try { read(context, file.name); return@synchronized file } catch (_: Exception) { /* replace invalid snapshot */ }
+            if (verifiedDay == day) return@synchronized file
+            try { read(context, file.name); verifiedDay = day; return@synchronized file } catch (_: Exception) { /* replace invalid snapshot */ }
         }
         val bytes = makeBackup(context, raw)
         parseBackupBytes(bytes)
@@ -30,6 +32,7 @@ internal object AutomaticBackups {
         val output = atomic.startWrite()
         try { output.write(bytes); atomic.finishWrite(output) }
         catch (e: Exception) { atomic.failWrite(output); throw e }
+        if (kind == "daily") verifiedDay = day
         // Retain seven daily snapshots and seven safety/manual snapshots separately.
         val all = list(context)
         all.filter { it.name.startsWith("daily-") }.sortedByDescending { it.name }.drop(7).forEach { it.delete() }
