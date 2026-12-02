@@ -26,13 +26,13 @@ private const val MAX_BACKUP = 50 * 1024 * 1024
 private const val MAX_COVER = 5 * 1024 * 1024
 internal data class Preview(val books: JSONArray, val covers: Map<Int, ByteArray>)
 
-private fun readBounded(input: java.io.InputStream, max: Int): ByteArray {
+internal fun readBounded(input: java.io.InputStream, max: Int): ByteArray {
     val out = ByteArrayOutputStream()
     val buf = ByteArray(8192)
     while (true) { val n = input.read(buf); if (n < 0) break; if (out.size() + n > max) throw IOException("File is too large."); out.write(buf, 0, n) }
     return out.toByteArray()
 }
-private fun makeBackup(context: Context, raw: String): ByteArray {
+internal fun makeBackup(context: Context, raw: String): ByteArray {
     val books = JSONArray(raw)
     val folder = File(context.filesDir, "covers").canonicalFile
     for (i in 0 until books.length()) {
@@ -88,7 +88,8 @@ internal fun parseBackupBytes(bytes: ByteArray): Preview {
 @Composable
 internal fun BackupPanel(booksJson: () -> String, onRestore: (String) -> Unit) {
     val context = LocalContext.current; val scope = rememberCoroutineScope()
-    var message by remember { mutableStateOf("") }; var preview by remember { mutableStateOf<Preview?>(null) }; var busy by remember { mutableStateOf(false) }
+    var snapshots by remember { mutableStateOf<List<File>>(emptyList()) }; var message by remember { mutableStateOf("") }; var preview by remember { mutableStateOf<Preview?>(null) }; var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { try { snapshots = withContext(Dispatchers.IO) { AutomaticBackups.list(context) } } catch (e: Exception) { message = e.message ?: "Cannot list backups." } }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) { val raw = booksJson(); busy = true; scope.launch {
             try { withContext(Dispatchers.IO) { val data = makeBackup(context, raw); (context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot open destination")).use { it.write(data) } }; message = "Backup saved. Keep it somewhere private." }
@@ -104,21 +105,51 @@ internal fun BackupPanel(booksJson: () -> String, onRestore: (String) -> Unit) {
         OutlinedButton(enabled = !busy, onClick = { export.launch("BookGoblin-backup.json") }) { Text("Back up") }
         OutlinedButton(enabled = !busy, onClick = { importer.launch(arrayOf("application/json", "text/*")) }) { Text("Restore") }
     }
+    Text("Automatic local backups", style = MaterialTheme.typography.titleMedium)
+    Text("Seven daily and seven safety/manual snapshots. Uninstalling or clearing app data removes them; export a separate backup for device loss.")
+    OutlinedButton(enabled = !busy, onClick = {
+        val raw = booksJson(); busy = true
+        scope.launch {
+            try {
+                snapshots = withContext(Dispatchers.IO) { AutomaticBackups.create(context, raw, "manual"); AutomaticBackups.list(context) }
+                message = "Local snapshot saved."
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { message = e.message ?: "Snapshot failed." }
+            finally { busy = false }
+        }
+    }) { Text("Create local snapshot") }
+    snapshots.forEach { file ->
+        TextButton(enabled = !busy, onClick = {
+            busy = true
+            scope.launch {
+                try { preview = withContext(Dispatchers.IO) { AutomaticBackups.read(context, file.name) } }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { message = "Snapshot could not be opened." }
+                finally { busy = false }
+            }
+        }) { Text(file.name.substringBeforeLast(".json").split("-").take(4).joinToString(" ") + " · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(file.lastModified()))) }
+    }
     if (busy) Text("Working…")
     if (message.isNotBlank()) Text(message)
     Spacer(Modifier.height(20.dp))
     preview?.let { candidate ->
-        AlertDialog(onDismissRequest = { preview = null }, title = { Text("Restore backup?") }, text = { Text("This file contains ${candidate.books.length()} books and ${candidate.covers.size} saved covers. Restoring replaces the library on this device. Back it up first if you want to keep it.") }, dismissButton = { TextButton(onClick = { preview = null }) { Text("Cancel") } }, confirmButton = { TextButton(onClick = {
+        AlertDialog(onDismissRequest = { preview = null }, title = { Text("Restore backup?") }, text = { Text("This file contains ${candidate.books.length()} books and ${candidate.covers.size} saved covers. Restoring replaces the library on this device. A safety snapshot will be created before replacement.") }, dismissButton = { TextButton(onClick = { preview = null }) { Text("Cancel") } }, confirmButton = { TextButton(onClick = {
             preview = null; busy = true; scope.launch {
                 val staged = mutableListOf<File>()
                 try {
+                    val before = booksJson()
                     val restored = withContext(Dispatchers.IO) {
+                        AutomaticBackups.create(context, before, "safety")
                         val folder = File(context.filesDir, "covers").apply { mkdirs() }
                         candidate.covers.forEach { (index, data) -> val file = File(folder, "${UUID.randomUUID()}.jpg"); staged.add(file); file.writeBytes(data); candidate.books.getJSONObject(index).put("cover", file.absolutePath) }
                         candidate.books.toString()
                     }
+                    check(booksJson() == before) { "Library changed during restore. Try again." }
                     onRestore(restored); message = "Backup restored."
-                } catch (_: Exception) { staged.forEach { it.delete() }; message = "Restore failed. Your previous library was kept." }
+                    staged.clear()
+                    snapshots = withContext(Dispatchers.IO) { AutomaticBackups.list(context) }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { staged.forEach { it.delete() }; message = e.message ?: "Restore failed. Your previous library was kept." }
                 busy = false
             }
         }) { Text("Replace library") } })
