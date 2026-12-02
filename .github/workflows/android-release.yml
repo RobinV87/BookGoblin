@@ -1,4 +1,4 @@
-name: Validate and release Android
+name: Publish BookGoblin Update
 on:
   pull_request:
   workflow_dispatch:
@@ -9,7 +9,7 @@ on:
         default: true
         required: true
       release_notes:
-        description: 'Customer-facing Markdown changelog (required when publishing)'
+        description: 'Optional changelog override (leave empty to use CHANGELOG.md)'
         type: string
         required: false
         default: ''
@@ -88,8 +88,13 @@ jobs:
           python3 - <<'PY'
           import os, pathlib
           notes = os.environ.get("RELEASE_NOTES", "").strip()
+          if not notes:
+              source = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+              import re
+              match = re.search(r"(?m)^## Unreleased[ \t]*$\n([\s\S]*?)(?=^## |\Z)", source)
+              notes = match.group(1).strip() if match else ""
           if not notes or len(notes) > 7000:
-              raise SystemExit("Enter customer-facing release notes (1–7000 characters) before publishing.")
+              raise SystemExit("CHANGELOG.md must contain a nonempty Unreleased section (up to 7000 characters), or supply an override.")
           pathlib.Path(os.environ["RUNNER_TEMP"], "release-notes.md").write_text(notes + "\n", encoding="utf-8")
           PY
       - name: Prepare signing key
