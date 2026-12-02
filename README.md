@@ -30,6 +30,10 @@ Imports run locally, without sending the CSV to a server. Existing library and w
 
 Titles, authors, valid ISBNs, statuses, ratings, reviews, tags/shelves, available page counts and publication years are imported. Known owned formats are recorded when ownership is explicit. Dates, read counts and original fractional ratings are retained in notes; they do not create daily reading history. Fractional ratings round to whole stars, and did-not-finish maps to On hold. Unknown totals remain unknown; audiobook page counts are not treated as minutes. Covers, moods and other platform-specific fields are not imported. Keep the original CSV and make a JSON backup before importing.
 
+## Automatic local backups
+
+BookGoblin creates one validated daily snapshot while the app is running and retains the seven most recent daily snapshots plus seven safety/manual snapshots. Open **Updates → Backup & restore** to create or restore a local snapshot. A safety snapshot is required before CSV import or library replacement; if it fails, the operation stops. Snapshots include library entries and locally stored covers within the existing 50 MB backup limit. They are private to the app and are deleted when app data is cleared or the app is uninstalled. Export a separate JSON backup for device loss. No background scheduling while the app is closed is promised.
+
 ## Library backup and reading history
 
 Open **Updates → Backup & restore** to save a JSON backup with books, lists, ratings, reading history and locally selected covers (up to 50 MB total, 5 MB per cover). The file contains your notes and is not encrypted. Restore validates and previews the file before replacing this device's library. Back up the current library before restoring. Online cover links are included, but the cached online images are not; they need internet to load again.

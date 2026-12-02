@@ -103,6 +103,18 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
         persist(next); books = next; selected = b.id; screen = "Detail"
     }
     val coverContext = LocalContext.current.applicationContext
+    var backupWarning by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+            while (true) {
+                val snapshot = BookCodec.encode(books + wishlist)
+                try {
+                    withContext(Dispatchers.IO) { AutomaticBackups.create(coverContext, snapshot, "daily") }
+                    backupWarning = ""
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { backupWarning = e.message ?: "Automatic backup failed." }
+                delay(60_000)
+            }
+    }
     val remoteCovers = books.map { it.id to it.cover }.filter { it.second.startsWith("https://covers.openlibrary.org/") }
     LaunchedEffect(remoteCovers) {
         for ((id, url) in remoteCovers) {
@@ -209,6 +221,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                 }
                 "Stats" -> ReadingAnalytics(books, prefs, wishlist)
                 "Updates" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                    if (backupWarning.isNotBlank()) Text("Automatic backup: " + backupWarning, color = MaterialTheme.colorScheme.error)
                     BackupPanel(booksJson = { JSONArray().apply { (books + wishlist).forEach { put(it.json()) } }.toString() }, onRestore = { restored ->
                         val arr = JSONArray(restored); val next = List(arr.length()) { Book.read(arr.getJSONObject(it)) }
                         persistAll(next); books = next.filterNot { it.wanted }; wishlist = next.filter { it.wanted }; selected = null
