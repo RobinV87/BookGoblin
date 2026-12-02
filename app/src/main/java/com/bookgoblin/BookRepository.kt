@@ -13,12 +13,18 @@ internal object BookCodec {
         JSONArray().apply { books.forEach { put(it.json()) } }.toString()
 }
 
-internal class BookRepository(private val preferences: SharedPreferences) {
-    fun load(): List<Book> = BookCodec.decode(preferences.getString("books", "[]") ?: "[]")
+internal class BookRepository(context: android.content.Context, private val preferences: SharedPreferences) {
+    private val database = androidx.room.Room.databaseBuilder(context.applicationContext, BookDatabase::class.java, "bookgoblin.db").build()
+    private val dao = database.library()
+
+    fun load(): List<Book> = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+        dao.initialize(preferences.getString("books", "[]") ?: "[]")
+        dao.load()
+    }
 
     fun save(books: List<Book>) {
-        check(preferences.edit().putString("books", BookCodec.encode(books)).commit()) {
-            "Could not save library"
-        }
+        kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) { dao.replace(books) }
     }
+
+    fun close() = database.close()
 }
