@@ -8,6 +8,11 @@ on:
         type: boolean
         default: true
         required: true
+      release_notes:
+        description: 'Customer-facing Markdown changelog (required when publishing)'
+        type: string
+        required: false
+        default: ''
   workflow_call:
     inputs:
       verify_only:
@@ -75,6 +80,18 @@ jobs:
           PY
           )
           echo "BUILD_CODE=$build" >> "$GITHUB_ENV"
+      - name: Prepare customer changelog
+        if: github.event_name == 'workflow_dispatch' && !inputs.verify_only
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib
+          notes = os.environ.get("RELEASE_NOTES", "").strip()
+          if not notes or len(notes) > 7000:
+              raise SystemExit("Enter customer-facing release notes (1–7000 characters) before publishing.")
+          pathlib.Path(os.environ["RUNNER_TEMP"], "release-notes.md").write_text(notes + "\n", encoding="utf-8")
+          PY
       - name: Prepare signing key
         env:
           KEYSTORE_B64: ${{ secrets.BOOKGOBLIN_ANDROID_KEYSTORE_BASE64 }}
@@ -127,7 +144,7 @@ jobs:
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             TAG_NAME="android-build-$BUILD_CODE"
-            gh release create "$TAG_NAME" BookGoblin-Android.apk BookGoblin-Android.apk.sha256 --target "$GITHUB_SHA" --title "BookGoblin 0.2.$BUILD_CODE" --generate-notes
+            gh release create "$TAG_NAME" BookGoblin-Android.apk BookGoblin-Android.apk.sha256 --target "$GITHUB_SHA" --title "BookGoblin 0.2.$BUILD_CODE" --notes-file "$RUNNER_TEMP/release-notes.md"
           else
             gh release create "$TAG_NAME" BookGoblin-Android.apk BookGoblin-Android.apk.sha256 --verify-tag --title "BookGoblin 0.2.$BUILD_CODE" --generate-notes
           fi
