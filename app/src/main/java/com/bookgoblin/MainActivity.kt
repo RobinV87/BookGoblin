@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
         val repository = BookRepository(prefs)
         val initial = try { repository.load() } catch (_: Exception) { null }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Orange, background = Background, surface = Panel, onSurface = Color.White)) {
+            MaterialTheme(colorScheme = darkColorScheme(primary = Orange, onPrimary = Background, primaryContainer = Color(0xFF39200F), onPrimaryContainer = Color(0xFFFFB570), secondary = Orange, onSecondary = Background, secondaryContainer = Color(0xFF39200F), onSecondaryContainer = Color(0xFFFFB570), tertiary = Orange, onTertiary = Background, tertiaryContainer = Color(0xFF39200F), onTertiaryContainer = Color(0xFFFFB570), background = Background, onBackground = Color.White, surface = Panel, onSurface = Color.White, surfaceVariant = Color(0xFF303030), onSurfaceVariant = Muted, outline = Color(0xFF88817A), outlineVariant = Color(0xFF44403C)), shapes = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(20.dp))) {
                 if (initial == null) {
                     Box(Modifier.fillMaxSize().background(Background).padding(24.dp), contentAlignment = Alignment.Center) {
                         Text("Your library could not be opened. Existing data has been preserved.")
