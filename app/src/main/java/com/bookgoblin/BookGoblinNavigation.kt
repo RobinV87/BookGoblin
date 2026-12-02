@@ -58,7 +58,13 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     var wishlistMessage by remember { mutableStateOf("") }
     fun persist(next: List<Book>) = persistAll(next + wishlist)
     fun saveWishlist(next: List<Book>) { persistAll(books + next); wishlist = next }
-    fun sameWork(a: Book, b: Book): Boolean = (a.workKey.isNotBlank() && a.workKey == b.workKey) || (a.title.trim().equals(b.title.trim(), true) && a.author.trim().equals(b.author.trim(), true))
+    fun sameWork(a: Book, b: Book): Boolean {
+        if (a.editionKey.isNotBlank() && b.editionKey.isNotBlank()) return a.editionKey == b.editionKey
+        if (a.isbn.isNotBlank() && b.isbn.isNotBlank() && a.isbn == b.isbn) return true
+        if (a.language.isNotBlank() && b.language.isNotBlank() && a.language != b.language) return false
+        if (a.isbn.isNotBlank() && b.isbn.isNotBlank() && a.isbn.length == b.isbn.length) return false
+        return (a.workKey.isNotBlank() && a.workKey == b.workKey) || (a.title.trim().equals(b.title.trim(), true) && a.author.trim().equals(b.author.trim(), true))
+    }
     var favoriteAuthors by remember { mutableStateOf(prefs.getStringSet("favoriteAuthors", emptySet())?.toSet() ?: emptySet()) }
     var authorPage by remember { mutableStateOf("") }
     var seriesPage by remember { mutableStateOf("") }
