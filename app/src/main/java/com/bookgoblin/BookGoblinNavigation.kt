@@ -213,6 +213,10 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                         val arr = JSONArray(restored); val next = List(arr.length()) { Book.read(arr.getJSONObject(it)) }
                         persistAll(next); books = next.filterNot { it.wanted }; wishlist = next.filter { it.wanted }; selected = null
                     })
+                    LibraryImportPanel(books + wishlist) { imported ->
+                        val next = books + imported
+                        persist(next); books = next
+                    }
                     UpdatePanelContent()
                 }
                 "Detail" -> if (book != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
