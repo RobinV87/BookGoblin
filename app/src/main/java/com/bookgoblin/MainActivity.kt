@@ -726,7 +726,7 @@ private fun readJournal(array: JSONArray?): List<JournalNote> = if(array == null
     BackHandler { close() }
     if(note!=null) {
         JournalWritingEditor(note, currentBook?.title.orEmpty(), preview, { preview=it }, reveal, { reveal=true },
-            onClose={close()}, onChange={change(it)}, onDelete={remove=true})
+            onClose={close()}, onChange={ if (it.spoiler != note.spoiler) reveal=false; change(it) }, onDelete={remove=true})
         if(remove) AlertDialog(onDismissRequest={remove=false},title={Text("Delete note?")},confirmButton={TextButton(onClick={currentBook?.let{onUpdate(it.id,it.journal.filterNot{n->n.id==note.id})};active=null;remove=false}){Text("Delete")}},dismissButton={TextButton(onClick={remove=false}){Text("Cancel")}})
     } else {
         LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
