@@ -49,7 +49,7 @@ import java.time.YearMonth
 
 @Composable internal fun ReadingAnalytics(books: List<Book>, prefs: android.content.SharedPreferences, wishlist: List<Book>) {
     val today = LocalDate.now()
-    val entries = books.flatMap { b -> b.history.mapNotNull { e -> runCatching { LocalDate.parse(e.date) }.getOrNull()?.takeIf { !it.isAfter(today) && e.amount > 0 }?.let { Triple(b, it, e) } } }
+    val entries = remember(books, today) { AnalyticsEngine.entries(books, today) }
     val days = entries.map { it.second }.toSet()
     var period by remember { mutableStateOf("30 days") }
     var unit by remember { mutableStateOf("pages") }
@@ -65,14 +65,9 @@ import java.time.YearMonth
     val active = selected.map { it.second }.distinct().size
     val finished = books.count { it.status == "Finished" }
     val ratings = books.filter { it.rating in 1..5 }
-    val ordered = days.sorted()
-    var longest = 0
-    var run = 0
-    var previous: LocalDate? = null
-    ordered.forEach { day -> run = if (previous?.plusDays(1) == day) run + 1 else 1; longest = maxOf(longest, run); previous = day }
-    var cursor = if (today in days) today else today.minusDays(1)
-    var streak = 0
-    while (cursor in days) { streak++; cursor = cursor.minusDays(1) }
+    val streaks = AnalyticsEngine.streaks(days, today)
+    val longest = streaks.longest
+    val streak = streaks.current
     val todayPages = entries.filter { it.second == today && it.third.unit == "pages" }.sumOf { it.third.amount.toLong() }
     val todayMinutes = entries.filter { it.second == today && it.third.unit == "minutes" }.sumOf { it.third.amount.toLong() }
     val chartDays = if (period == "7 days") 7 else 30
