@@ -14,7 +14,7 @@ Use JDK 17 and Android SDK 35. Run `./gradlew :app:assembleDebug :app:testDebugU
 
 ## Android updates
 
-Tap **Updates → Check for updates** to check public GitHub Android releases. When a newer release is available, choose **Download & install** and confirm in Android. The app checks the APK's package, build number and signing certificate before handing it to Android. On the first attempt, Android may ask you to allow BookGoblin to install apps; return to BookGoblin and tap **Install update**.
+Tap **Options → App updates → Check for updates** to check public GitHub Android releases. When a newer release is available, choose **Download & install** and confirm in Android. The app checks the APK's package, build number and signing certificate before handing it to Android. On the first attempt, Android may ask you to allow BookGoblin to install apps; return to BookGoblin and tap **Install update**.
 
 A GitHub commit alone does not publish an update. The tag-based release procedure, existing key requirements and upgrade compatibility checks are documented in [Android release](docs/ANDROID_RELEASE.md). Never generate a replacement for the existing key or commit it to the repository. A build signed by a different key cannot update an existing installation in place. Back up your library before changing installations and verify that the backup can be restored.
 
@@ -29,6 +29,10 @@ Export your library as CSV from Goodreads (My Books → Import and export) or St
 Imports run locally, without sending the CSV to a server. Existing library and wishlist entries are preserved; matching ISBNs or normalized title and author are skipped, including duplicates within the file. UTF-8 CSV files up to 10 MB are supported.
 
 Titles, authors, valid ISBNs, statuses, ratings, reviews, tags/shelves, available page counts and publication years are imported. Known owned formats are recorded when ownership is explicit. Dates, read counts and original fractional ratings are retained in notes; they do not create daily reading history. Fractional ratings round to whole stars, and did-not-finish maps to On hold. Unknown totals remain unknown; audiobook page counts are not treated as minutes. Covers, moods and other platform-specific fields are not imported. Keep the original CSV and make a JSON backup before importing.
+
+## Export and recovery
+
+Use **Options → Export library** for a spreadsheet-compatible CSV including wishlist records. Formula-like cells are prefixed with an apostrophe for spreadsheet safety. CSV is not a full backup or a supported BookGoblin re-import format; use JSON for complete library recovery. If the stored library cannot be decoded, startup offers the previous valid saved library or local snapshots for explicit recovery. The existing SharedPreferences format is retained to avoid a database migration before beta.
 
 ## Automatic local backups
 
