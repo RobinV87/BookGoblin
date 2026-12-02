@@ -82,11 +82,11 @@ internal object CollectionImport {
             val review = get("my review", "review", "notes")
             val dateRead = get("date read", "dates read", "date finished")
             val dateAdded = get("date added")
-            val notes = listOf(review, dateRead.takeIf { it.isNotBlank() }?.let { "Imported date read: " + it }.orEmpty(), dateAdded.takeIf { it.isNotBlank() }?.let { "Imported date added: " + it }.orEmpty()).filter { it.isNotBlank() }.joinToString("\n\n")
+            val notes = listOf(review, format.takeIf { it.isNotBlank() }?.let { "Imported edition format: " + it }.orEmpty(), dateRead.takeIf { it.isNotBlank() }?.let { "Imported date read: " + it }.orEmpty(), dateAdded.takeIf { it.isNotBlank() }?.let { "Imported date added: " + it }.orEmpty()).filter { it.isNotBlank() }.joinToString("\n\n")
             books.add(Book(title = title, author = author, type = if (audio) "Audiobook" else "Book",
                 status = status, progress = 0, total = total, notes = notes, isbn = code,
                 rating = rating, year = get("original publication year", "year published", "publication year").toIntOrNull()?.coerceIn(0,9999) ?: 0,
-                genre = get("genres", "genre"), lists = get("bookshelves", "tags"), ownedFormats = owned,
+                genre = get("genres", "genre"), lists = get("bookshelves", "tags"), ownedFormats = if (key(get("owned?", "owned")) in setOf("yes", "true", "1")) owned else emptySet(),
                 series = get("series")))
             if (code.isNotBlank()) knownIsbns.add(code)
             if (author.isNotBlank()) knownWorks.add(identity)
