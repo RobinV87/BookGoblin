@@ -49,8 +49,6 @@ import java.time.YearMonth
 
 @Composable internal fun ReadingAnalytics(books: List<Book>, prefs: android.content.SharedPreferences, wishlist: List<Book>) {
     val today = LocalDate.now()
-    val entries = remember(books, today) { AnalyticsEngine.entries(books, today) }
-    val days = entries.map { it.second }.toSet()
     var period by remember { mutableStateOf("30 days") }
     var unit by remember { mutableStateOf("pages") }
     var pageGoal by remember { mutableIntStateOf(prefs.getInt("analyticsPageGoal", 20).coerceIn(1, 10000)) }
@@ -58,29 +56,28 @@ import java.time.YearMonth
     var editGoals by remember { mutableStateOf(false) }
     var pg by remember { mutableStateOf("") }
     var mg by remember { mutableStateOf("") }
-    val start = when (period) { "7 days" -> today.minusDays(6); "This year" -> today.withDayOfYear(1); "All time" -> entries.minOfOrNull { it.second } ?: today; else -> today.minusDays(29) }
-    val selected = entries.filter { !it.second.isBefore(start) }
-    val pages = selected.filter { it.third.unit == "pages" }.sumOf { it.third.amount.toLong() }
-    val minutes = selected.filter { it.third.unit == "minutes" }.sumOf { it.third.amount.toLong() }
-    val active = selected.map { it.second }.distinct().size
-    val finished = books.count { it.status == "Finished" }
-    val ratings = books.filter { it.rating in 1..5 }
-    val streaks = AnalyticsEngine.streaks(days, today)
-    val longest = streaks.longest
-    val streak = streaks.current
-    val todayPages = entries.filter { it.second == today && it.third.unit == "pages" }.sumOf { it.third.amount.toLong() }
-    val todayMinutes = entries.filter { it.second == today && it.third.unit == "minutes" }.sumOf { it.third.amount.toLong() }
-    val chartDays = if (period == "7 days") 7 else 30
-    val daily = (0 until chartDays).map { offset -> today.minusDays((chartDays - 1 - offset).toLong()) }.map { day -> entries.filter { it.second == day && it.third.unit == unit }.sumOf { it.third.amount.toLong() } }
+    val stats = remember(books, wishlist, today, period, unit) { AnalyticsEngine.snapshot(books, wishlist, today, period, unit) }
+    val days = stats.days
+    val pages = stats.pages
+    val minutes = stats.minutes
+    val active = stats.active
+    val finished = stats.finished
+    val ratings = stats.ratings
+    val longest = stats.streaks.longest
+    val streak = stats.streaks.current
+    val todayPages = stats.todayPages
+    val todayMinutes = stats.todayMinutes
+    val chartDays = stats.chartDays
+    val daily = stats.daily
     val maxBar = daily.maxOrNull()?.coerceAtLeast(1L) ?: 1L
-    val genres = books.flatMap { tags(it.genre).distinctBy { g -> g.lowercase() } }.groupingBy { it.lowercase() }.eachCount().entries.sortedByDescending { it.value }.take(8)
-    val authors = books.flatMap { tags(it.author).distinctBy { a -> a.lowercase() } }.groupingBy { it.lowercase() }.eachCount().entries.sortedByDescending { it.value }.take(5)
+    val genres = stats.genres
+    val authors = stats.authors
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item { Text("READING ANALYTICS", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp); SectionTitle("Your reading stats"); Text("Collection and recorded activity", color = Muted) }
-        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Library", books.size.toString(), Modifier.weight(1f)); AnalyticsTile("Finished", finished.toString(), Modifier.weight(1f)); AnalyticsTile("Reading", books.count { it.status == "Reading" }.toString(), Modifier.weight(1f)) } }
-        item { AnalyticsPanel("Wishlist") { Text("${wishlist.size} wanted books", color = Orange); Text(java.text.NumberFormat.getCurrencyInstance(java.util.Locale.GERMANY).format(wishlist.filter { it.priceCents >= 0 }.sumOf { it.priceCents } / 100.0) + " estimated · ${wishlist.count { it.priceCents < 0 }} unpriced", color = Muted) } }
-        item { AnalyticsPanel("Collection completion") { Text(if (books.isEmpty()) "0%" else "${finished * 100 / books.size}%", color = Orange, fontSize = 28.sp, fontWeight = FontWeight.Bold); LinearProgressIndicator(progress = { if (books.isEmpty()) 0f else finished.toFloat()/books.size }, modifier = Modifier.fillMaxWidth(), color = Orange); statuses.forEach { label -> Text("$label · ${books.count { it.status == label }}", color = Muted) } } }
-        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Pages logged", books.filter { it.type != "Audiobook" }.sumOf { it.progress.toLong() }.toString(), Modifier.weight(1f)); AnalyticsTile("Audio logged", "${books.filter { it.type == "Audiobook" }.sumOf { it.progress.toLong() } / 60}h", Modifier.weight(1f)) } }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Library", books.size.toString(), Modifier.weight(1f)); AnalyticsTile("Finished", finished.toString(), Modifier.weight(1f)); AnalyticsTile("Reading", (stats.statusCounts["Reading"] ?: 0).toString(), Modifier.weight(1f)) } }
+        item { AnalyticsPanel("Wishlist") { Text("${wishlist.size} wanted books", color = Orange); Text(java.text.NumberFormat.getCurrencyInstance(java.util.Locale.GERMANY).format(stats.wishlistCents / 100.0) + " estimated · ${stats.unpriced} unpriced", color = Muted) } }
+        item { AnalyticsPanel("Collection completion") { Text(if (books.isEmpty()) "0%" else "${finished * 100 / books.size}%", color = Orange, fontSize = 28.sp, fontWeight = FontWeight.Bold); LinearProgressIndicator(progress = { if (books.isEmpty()) 0f else finished.toFloat()/books.size }, modifier = Modifier.fillMaxWidth(), color = Orange); statuses.forEach { label -> Text("$label · ${(stats.statusCounts[label] ?: 0)}", color = Muted) } } }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Pages logged", stats.loggedPages.toString(), Modifier.weight(1f)); AnalyticsTile("Audio logged", "${stats.loggedMinutes / 60}h", Modifier.weight(1f)) } }
         item { LibraryChoice("Activity period", period, listOf("7 days", "30 days", "This year", "All time"), { period = it }) }
         item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Recorded pages", pages.toString(), Modifier.weight(1f)); AnalyticsTile("Listening", "${minutes / 60}h ${minutes % 60}m", Modifier.weight(1f)) } }
         item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Active days", active.toString(), Modifier.weight(1f)); AnalyticsTile("Pages / active day", if (active == 0) "0" else (pages / active).toString(), Modifier.weight(1f)) } }
@@ -101,13 +98,13 @@ import java.time.YearMonth
             Text("Listening · $todayMinutes / $minuteGoal min"); LinearProgressIndicator(progress = { (todayMinutes.toFloat()/minuteGoal).coerceIn(0f,1f) }, modifier = Modifier.fillMaxWidth(), color = Orange)
             TextButton(onClick = { pg = pageGoal.toString(); mg = minuteGoal.toString(); editGoals = true }) { Text("Edit goals") }
         } }
-        item { AnalyticsPanel("Owned formats") { ownershipFormats.forEach { label -> AnalyticsBar(label,books.count { label in it.ownedFormats },books.size) } } }
-        item { AnalyticsPanel("Library breakdown") { categories.forEach { label -> AnalyticsBar(label, books.count { it.type == label }, books.size) } } }
+        item { AnalyticsPanel("Owned formats") { ownershipFormats.forEach { label -> AnalyticsBar(label,(stats.formatCounts[label] ?: 0),books.size) } } }
+        item { AnalyticsPanel("Library breakdown") { categories.forEach { label -> AnalyticsBar(label, (stats.typeCounts[label] ?: 0), books.size) } } }
         item { AnalyticsPanel("Favorite genres by collection size") { if (genres.isEmpty()) Text("No genres recorded.", color = Muted); genres.forEach { AnalyticsBar(it.key.replaceFirstChar { c -> c.uppercase() }, it.value, books.size) }; Text("Books can belong to multiple genres.", color = Muted, fontSize = 12.sp) } }
         item { AnalyticsPanel("Most collected authors") { if (authors.isEmpty()) Text("No authors recorded.", color = Muted); authors.forEach { AnalyticsBar(it.key.replaceFirstChar { c -> c.uppercase() }, it.value, books.size) } } }
-        item { AnalyticsPanel("Ratings") { Text(if (ratings.isEmpty()) "No ratings yet" else java.lang.String.format(java.util.Locale.getDefault(), "%.1f / 5 · %d rated", ratings.map { it.rating }.average(), ratings.size), color = Orange); (5 downTo 1).forEach { n -> AnalyticsBar("$n stars", ratings.count { it.rating == n }, ratings.size) } } }
-        item { AnalyticsPanel("Publication decades") { val decades = books.filter { it.year > 0 }.groupingBy { it.year / 10 * 10 }.eachCount().toSortedMap(); if (decades.isEmpty()) Text("No publication years recorded.", color = Muted); decades.forEach { (year, count) -> AnalyticsBar("${year}s", count, books.size) }; Text("${books.count { it.year == 0 }} unknown publication years", color = Muted) } }
-        item { AnalyticsPanel("Recent reading") { val recent = entries.sortedByDescending { it.second }.take(15); if (recent.isEmpty()) Text("No reading history yet.", color = Muted); recent.forEach { (book, day, entry) -> Text("${book.title} · +${entry.amount} ${entry.unit}"); Text(day.toString(), color = Muted, fontSize = 12.sp) } } }
+        item { AnalyticsPanel("Ratings") { Text(if (ratings.isEmpty()) "No ratings yet" else java.lang.String.format(java.util.Locale.getDefault(), "%.1f / 5 · %d rated", ratings.map { it.rating }.average(), ratings.size), color = Orange); (5 downTo 1).forEach { n -> AnalyticsBar("$n stars", (stats.ratingCounts[n] ?: 0), ratings.size) } } }
+        item { AnalyticsPanel("Publication decades") { val decades = stats.decades; if (decades.isEmpty()) Text("No publication years recorded.", color = Muted); decades.forEach { (year, count) -> AnalyticsBar("${year}s", count, books.size) }; Text("${stats.unknownYears} unknown publication years", color = Muted) } }
+        item { AnalyticsPanel("Recent reading") { val recent = stats.recent; if (recent.isEmpty()) Text("No reading history yet.", color = Muted); recent.forEach { (book, day, entry) -> Text("${book.title} · +${entry.amount} ${entry.unit}"); Text(day.toString(), color = Muted, fontSize = 12.sp) } } }
         item { Text("Collection totals reflect current saved progress. Activity, streaks and goals use recorded history only; earlier reading is not backfilled. Deleting a book removes its history.", color = Muted, fontSize = 12.sp) }
     }
     if (editGoals) AlertDialog(onDismissRequest = { editGoals = false }, title = { Text("Daily reading goals") }, text = { Column { OutlinedTextField(pg, { pg = it }, label = { Text("Pages per day") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)); OutlinedTextField(mg, { mg = it }, label = { Text("Minutes per day") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)) } }, confirmButton = { TextButton(enabled = (pg.toIntOrNull() ?: 0) in 1..10000 && (mg.toIntOrNull() ?: 0) in 1..10000, onClick = { pageGoal = pg.toInt(); minuteGoal = mg.toInt(); prefs.edit().putInt("analyticsPageGoal", pageGoal).putInt("analyticsMinuteGoal", minuteGoal).apply(); editGoals = false }) { Text("Save") } }, dismissButton = { TextButton(onClick = { editGoals = false }) { Text("Cancel") } })
