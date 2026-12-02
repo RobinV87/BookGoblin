@@ -77,8 +77,13 @@ internal fun searchOpenLibrary(query: String, mode: SearchMode = SearchMode.All,
     }
     val fields = "key,title,author_name,first_publish_year,number_of_pages_median,cover_i,subject,series"
     fun request(p: String): List<BookResult> {
-        val filter = if (language.matches(Regex("[a-z]{3}"))) "&fq=" + URLEncoder.encode("language:$language", "UTF-8") else ""
-        return parseSearchResults(fetchJson("https://openlibrary.org/search.json?$p&fields=$fields&limit=30$filter"))
+        val filtered = if (language.matches(Regex("[a-z]{3}"))) {
+            val term = java.net.URLDecoder.decode(p.substringAfter('='), "UTF-8")
+            val field = p.substringBefore('=')
+            val queryText = if (field == "q") term else "$field:\"" + term.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+            "q=" + URLEncoder.encode("($queryText) AND language:$language", "UTF-8")
+        } else p
+        return parseSearchResults(fetchJson("https://openlibrary.org/search.json?$filtered&fields=$fields&limit=30"))
     }
     val results = if (mode == SearchMode.Series) {
         val direct = try { request(parameter) } catch (_: IOException) { emptyList() }
