@@ -115,7 +115,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
         }
     }
     val book = books.find { it.id == selected }
-    BackHandler(enabled = screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection") { if (screen == "Collection") screen = "Home" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") "Authors" else if (screen == "Edit" && book != null) "Detail" else "Library" }
+    BackHandler(enabled = screen == "Import" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection") { if (screen == "Import") screen = "Library" else if (screen == "Collection") screen = "Home" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") "Authors" else if (screen == "Edit" && book != null) "Detail" else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
         if (screen !in listOf("Edit", "Detail")) NavigationBar(containerColor = Color(0xFF161616)) {
             listOf("Home", "Library", "Add", "Stats", "Updates").forEach { tab ->
@@ -137,9 +137,11 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                     if (reading.isEmpty()) item { Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Panel, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0xFF40372F))) { Column(Modifier.padding(20.dp)) { Text("Your next adventure awaits", fontWeight = FontWeight.Bold); Text("Add a book and mark it as Reading to see it here.", color = Muted, fontSize = 13.sp); TextButton(onClick = { selected = null; screen = "Edit" }) { Text("ADD A BOOK  →") } } } }
                     items(reading, key = { it.id }) { b -> Box(Modifier.padding(horizontal = 16.dp)) { BookRow(b) { selected = b.id; screen = "Detail" } } }
                 }
+                "Import" -> ImportScreen(books + wishlist, onBack = { screen = "Library" }, onImport = { imported -> val next = books + imported; persist(next); books = next; screen = "Library" })
                 "Collection" -> OwnershipCollection(books, onBack = { screen = "Home" }, onOpen = { selected = it.id; screen = "Detail" })
                 "Library" -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(20.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("YOUR COLLECTION", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp); SectionTitle("My Library") }; IconButton(onClick = { selected = null; screen = "Edit" }) { Icon(Icons.Default.AddCircle, "Add a book", tint = Orange, modifier = Modifier.size(30.dp)) } }
+                    TextButton(onClick = { screen = "Import" }) { Text("IMPORT CSV") }
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), singleLine = true, placeholder = { Text("Search your collection") }, leadingIcon = { Icon(Icons.Default.Search, null) }, shape = RoundedCornerShape(14.dp))
                     val customLists = books.flatMap { tags(it.lists) }.distinctBy { it.lowercase() }.sorted()
                     val active = listOf(filter != "All", listFilter != "All lists", authorFilter != "Any", genreFilter != "Any", yearFilter != "Any", statusFilter != "Any", seriesFilter != "Any", ratingFilter != "Any").count { it }
