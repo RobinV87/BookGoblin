@@ -58,7 +58,7 @@ internal fun LibraryImportPanel(existing: List<Book>, onImport: (List<Book>) -> 
     }
     preview?.let { plan ->
         AlertDialog(onDismissRequest = { preview = null; raw = null }, title = { Text("Import from " + plan.source) }, text = {
-            Text("New books: " + plan.books.size + "\nDuplicates skipped: " + plan.duplicates + "\nInvalid rows: " + plan.invalid + "\n\nRatings are rounded to whole stars. Reading dates are preserved in notes, not activity statistics. DNF maps to On hold. Existing entries are unchanged.")
+            Text("New books: " + plan.books.size + "\nDuplicates skipped: " + plan.duplicates + "\nInvalid rows: " + plan.invalid + "\n\nRatings are rounded to whole stars. Reading dates are preserved in notes, not activity statistics. DNF maps to On hold. Existing entries are unchanged. A safety snapshot is created before import.")
         }, confirmButton = {
             TextButton(enabled = plan.books.isNotEmpty(), onClick = {
                 val data = raw ?: return@TextButton
@@ -67,6 +67,7 @@ internal fun LibraryImportPanel(existing: List<Book>, onImport: (List<Book>) -> 
                     try {
                         val snapshot = current
                         val fresh = withContext(Dispatchers.Default) { LibraryCsv.preview(data, snapshot) }
+                        if (fresh.books.isNotEmpty()) withContext(Dispatchers.IO) { AutomaticBackups.create(context, BookCodec.encode(snapshot), "safety") }
                         if (current != snapshot) {
                             message = "Library changed. Select the CSV again."
                         } else {
