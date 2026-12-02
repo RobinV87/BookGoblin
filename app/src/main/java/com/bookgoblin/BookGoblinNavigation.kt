@@ -232,13 +232,19 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                     }
                     UpdatePanelContent()
                 }
-                "Detail" -> if (book != null) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = { screen = "Library" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; Spacer(Modifier.weight(1f)); IconButton(onClick = { screen = "Edit" }) { Icon(Icons.Default.Edit, "Edit") }; IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "Delete") } }
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) { Cover(book, Modifier.width(125.dp).height(185.dp)); Column(Modifier.weight(1f)) { Text(book.title, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 29.sp); Spacer(Modifier.height(8.dp)); Text(book.author.ifBlank { "Unknown author" }, color = if (book.author.isBlank()) Muted else Orange, modifier = Modifier.clickable(enabled = book.author.isNotBlank()) { authorPage = book.author; screen = "Author" }); Spacer(Modifier.height(12.dp)); Text(book.type.uppercase(), color = Orange, fontSize = 12.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(10.dp)); Text(book.status, color = Color(0xFFFFC078)) } }
-                    if (book.author.isNotBlank()) { Row(verticalAlignment = Alignment.CenterVertically) { TextButton(onClick = { toggleAuthor(book.author) }) { Text(if (favoriteAuthors.any { it.equals(book.author.trim(), true) }) "★ Favorite author" else "☆ Favorite author") }; TextButton(onClick = { authorPage = book.author; screen = "Author" }) { Text("Also wrote →") } } }
-                    SectionTitle("About this book")
-                    Text(book.description.ifBlank { "No description saved. Refresh metadata to look it up." }, color = Muted)
-                    TextButton(enabled = !metadataBusy, onClick = {
+                "Detail" -> if (book != null) {
+                    BookDetailScreen(
+                        book = book,
+                        favoriteAuthor = favoriteAuthors.any { it.equals(book.author.trim(), true) },
+                        metadataBusy = metadataBusy,
+                        metadataStatus = metadataStatus,
+                        onBack = { screen = "Library" },
+                        onEdit = { screen = "Edit" },
+                        onDelete = { confirmDelete = true },
+                        onAuthor = { authorPage = book.author; screen = "Author" },
+                        onFavoriteAuthor = { toggleAuthor(book.author) },
+                        onSeries = { seriesPage = book.series; screen = "Series" },
+                        onRefresh = {
                         metadataBusy = true; metadataStatus = "Looking up metadata…"
                         metadataScope.launch {
                             try {
@@ -251,25 +257,25 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                             catch (_: org.json.JSONException) { metadataStatus = "Could not read metadata." }
                             finally { metadataBusy = false }
                         }
-                    }) { Text("Refresh metadata") }
-                    if (metadataStatus.isNotBlank()) Text(metadataStatus, color = Muted)
-                    Text("Owned formats: "+book.ownedFormats.sorted().joinToString(", ").ifBlank{"Not specified"},color=Muted)
-                    if(book.isbn.isNotBlank())Text("ISBN: "+book.isbn,color=Muted)
-                    Text("Progress", fontWeight = FontWeight.Bold); LinearProgressIndicator(progress = { if (book.total > 0) (book.progress.toFloat() / book.total).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth(), color = Orange)
-                    Text("${book.progress} / ${if (book.total > 0) book.total.toString() else "?"} ${if (book.type == "Audiobook") "minutes" else "pages"}")
-                    Button(onClick = { screen = "Edit" }, modifier = Modifier.fillMaxWidth()) { Text("Update progress") }
-                    if (book.series.isNotBlank()) Text("Series: ${book.series}" + if (book.seriesNumber > 0) " · #${book.seriesNumber}" else "", color = Orange, modifier = Modifier.clickable { seriesPage = book.series; screen = "Series" })
-                    if (book.year > 0) Text("First published: ${book.year}", color = Muted)
-                    if (book.genre.isNotBlank()) Text("Genre: ${book.genre}", color = Muted)
-                    if (book.rating > 0) Text("Rating: ${"★".repeat(book.rating)}${"☆".repeat(5 - book.rating)}", color = Orange)
-                    if (book.favorite) Text("♥ Favorite", color = Orange)
-                    if (book.lists.isNotBlank()) Text("Lists: ${book.lists}", color = Muted)
-                    SectionTitle("Notes"); Text(book.notes.ifBlank { "No notes yet." }, color = Muted)
-                    TextButton(onClick = { journalBook = book.id; screen = "Journal" }) { Text("Open notebook · ${book.journal.size} notes") }
-                    SectionTitle("Reading history")
-                    if (book.history.isEmpty()) Text("No recorded progress yet.", color = Muted)
-                    book.history.asReversed().take(20).forEach { Text("${it.date}  ·  +${it.amount} ${it.unit}", color = Muted) }
-                    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false }, title = { Text("Delete this book?") }, text = { Text("This removes it from your library.") }, confirmButton = { TextButton(onClick = { books = books.filterNot { it.id == book.id }; persist(books); confirmDelete = false; selected = null; screen = "Library" }) { Text("Delete") } }, dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
+                        },
+                        onJournal = { journalBook = book.id; screen = "Journal" },
+                        onProgress = { value, status ->
+                            books.find { it.id == book.id }?.let { current ->
+                                wishlistMode = false
+                                save(current.copy(progress = value, status = status))
+                            }
+                        }
+                    )
+                    if (confirmDelete) AlertDialog(
+                        onDismissRequest = { confirmDelete = false },
+                        title = { Text("Delete this book?") },
+                        text = { Text("This removes it from your library, including reading history and journal entries.") },
+                        confirmButton = { TextButton(onClick = {
+                            val next = books.filterNot { it.id == book.id }
+                            persist(next); books = next; confirmDelete = false; selected = null; screen = "Library"
+                        }) { Text("Delete") } },
+                        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+                    )
                 }
                 "Edit" -> BookEditor(book, onCancel = { suggestedBook = null; screen = if (wishlistMode) "Wishlist" else if (book == null) "Library" else "Detail"; wishlistMode = false }, onSave = { saved -> suggestedBook = null; save(saved) }, suggestion = suggestedBook, scanOnEntry = scanOnEntry, onScanStarted = { scanOnEntry = false })
             }
