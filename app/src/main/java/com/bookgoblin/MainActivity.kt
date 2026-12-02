@@ -52,15 +52,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("bookgoblin", MODE_PRIVATE)
         val repository = BookRepository(prefs)
-        val initial = try { repository.load() } catch (_: Exception) { null }
+        val loaded = try { repository.load() } catch (_: Exception) { null }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Orange, background = Background, surface = Panel, onSurface = Color.White)) {
+                var initial by remember { mutableStateOf(loaded) }
                 if (initial == null) {
                     Box(Modifier.fillMaxSize().background(Background).padding(24.dp), contentAlignment = Alignment.Center) {
-                        Text("Your library could not be opened. Existing data has been preserved.")
+                        RecoveryPanel(repository) { recovered -> initial = recovered }
                     }
                 } else {
-                    App(initial, prefs) { books -> repository.save(books) }
+                    App(initial ?: emptyList(), prefs) { books -> repository.save(books) }
                 }
             }
         }
