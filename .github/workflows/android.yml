@@ -1,4 +1,4 @@
-name: Android preview validation
+name: Automatic Code Testing
 on:
   push:
     branches: [main]
