@@ -71,7 +71,14 @@ internal fun UpdatePanelContent() {
             }
         }) { Text("Check for updates") }
         available?.let { release ->
-            if (release.notes.isNotBlank()) Text("Release notes:\n${release.notes}")
+            OutlinedCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("What's new", style = MaterialTheme.typography.titleLarge)
+                    Text(release.name.ifBlank { "Build ${release.version}" }, color = MaterialTheme.colorScheme.primary)
+                    if (release.notes.isNotBlank()) MarkdownPreview(release.notes)
+                    else Text("No release notes were provided.")
+                }
+            }
             Button(enabled = !busy, onClick = {
                 busy = true; pending = false; status = "Downloading update…"
                 scope.launch {
