@@ -30,14 +30,37 @@ private fun PackageInfo.signers() = (if (Build.VERSION.SDK_INT >= 28) signingInf
 @Suppress("DEPRECATION")
 private fun installed(context: Context) = context.packageManager.getPackageInfo(context.packageName, flags())
 
+internal class UpdateCheckState {
+    var available by mutableStateOf<PublicBuild?>(null)
+        private set
+    var checking by mutableStateOf(false)
+        private set
+    var status by mutableStateOf("Check GitHub for a newer signed release.")
+        private set
+
+    suspend fun check(context: Context) {
+        if (checking) return
+        checking = true
+        status = "Checking for updates…"
+        try {
+            val current = installed(context).buildNumber()
+            available = withContext(Dispatchers.IO) { findPublicBuild(current) }
+            status = available?.let { "${it.name.ifBlank { "Build ${it.version}" }} · build ${it.version} is available." }
+                ?: "No newer public release is available."
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { status = "Couldn’t check GitHub. Check your connection and try again." }
+        finally { checking = false }
+    }
+}
+
 @Composable
-internal fun UpdatePanelContent() {
+internal fun UpdatePanelContent(updateState: UpdateCheckState) {
     val context = LocalContext.current
     val app = context.applicationContext
     val scope = rememberCoroutineScope()
     val current = remember { installed(app) }
-    var available by remember { mutableStateOf<PublicBuild?>(null) }
-    var status by remember { mutableStateOf("Check GitHub for a newer signed release.") }
+    val available = updateState.available
+    var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(false) }
     fun install() {
@@ -59,16 +82,9 @@ internal fun UpdatePanelContent() {
         Text("App updates", style = MaterialTheme.typography.headlineSmall)
         Text("Installed version ${current.versionName} · build ${current.buildNumber()}")
         Text("Checks public BookGoblin releases on GitHub. Your library stays on this device when a compatible update is installed.")
-        Button(enabled = !busy, onClick = {
-            busy = true; available = null; pending = false; status = "Checking for updates…"
-            scope.launch {
-                try {
-                    val version = withContext(Dispatchers.IO) { findPublicBuild(current.buildNumber()) }
-                    available = version
-                    status = if (version == null) "No newer public release is available." else "${version.name.ifBlank { "Build ${version.version}" }} · build ${version.version} is available."
-                } catch (_: Exception) { status = "Couldn’t check GitHub. Check your connection and try again." }
-                finally { busy = false }
-            }
+        Button(enabled = !busy && !updateState.checking, onClick = {
+            pending = false; status = null
+            scope.launch { updateState.check(app) }
         }) { Text("Check for updates") }
         available?.let { release ->
             OutlinedCard(Modifier.fillMaxWidth()) {
@@ -79,7 +95,7 @@ internal fun UpdatePanelContent() {
                     else Text("No release notes were provided.")
                 }
             }
-            Button(enabled = !busy, onClick = {
+            Button(enabled = !busy && !updateState.checking, onClick = {
                 busy = true; pending = false; status = "Downloading update…"
                 scope.launch {
                     try {
@@ -103,7 +119,7 @@ internal fun UpdatePanelContent() {
             }) { Text("Download & install") }
         }
         if (pending) OutlinedButton(enabled = !busy, onClick = { install() }) { Text("Install update") }
-        Text(status)
+        Text(status ?: updateState.status)
         Text("Updates are installed only after you confirm them in Android. A repository update needs a published, consistently signed Android release before it appears here.", style = MaterialTheme.typography.bodySmall)
     }
 }

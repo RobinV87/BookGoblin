@@ -19,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun OptionsScreen(backupWarning: String, onOpen: (String) -> Unit) {
+internal fun OptionsScreen(backupWarning: String, available: PublicBuild?, onOpen: (String) -> Unit) {
     val context = LocalContext.current
     val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "Unknown" }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -37,7 +37,7 @@ internal fun OptionsScreen(backupWarning: String, onOpen: (String) -> Unit) {
         Text("APPLICATION", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
         Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
             Column {
-                OptionRow(Icons.Default.SystemUpdate, "App updates", "Installed version $version") { onOpen("OptionsUpdates") }
+                OptionRow(Icons.Default.SystemUpdate, "App updates", if (available == null) "Installed version $version" else "Update available · ${available.name.ifBlank { "Build ${available.version}" }}", highlighted = available != null) { onOpen("OptionsUpdates") }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 OptionRow(Icons.Default.Info, "About BookGoblin", "Version and local data information") { onOpen("OptionsAbout") }
             }
@@ -47,12 +47,12 @@ internal fun OptionsScreen(backupWarning: String, onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun OptionRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+private fun OptionRow(icon: ImageVector, title: String, subtitle: String, highlighted: Boolean = false, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Icon(icon, null, tint = Orange, modifier = Modifier.size(24.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = Muted, fontSize = 12.sp)
+            Text(subtitle, color = if (highlighted) Orange else Muted, fontSize = 12.sp)
         }
         Icon(Icons.Default.ChevronRight, null, tint = Muted)
     }

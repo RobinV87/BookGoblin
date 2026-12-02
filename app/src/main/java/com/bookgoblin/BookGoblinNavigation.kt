@@ -1,6 +1,9 @@
 package com.bookgoblin
 
 import android.os.Bundle
+import androidx.compose.animation.core.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -104,6 +107,8 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     }
     val coverContext = LocalContext.current.applicationContext
     var backupWarning by remember { mutableStateOf("") }
+    val updateState = remember { UpdateCheckState() }
+    LaunchedEffect(Unit) { updateState.check(coverContext) }
     LaunchedEffect(Unit) {
             while (true) {
                 val snapshot = BookCodec.encode(books + wishlist)
@@ -132,7 +137,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
         if (screen !in listOf("Edit", "Detail", "Journal")) NavigationBar(containerColor = Color(0xFF161616)) {
             listOf("Home", "Library", "Add", "Stats", "Options").forEach { tab ->
                 val icon = when (tab) { "Home" -> Icons.Default.Home; "Library" -> Icons.Default.MenuBook; "Add" -> Icons.Default.AddCircle; "Options" -> Icons.Default.Settings; else -> Icons.Default.BarChart }
-                NavigationBarItem(selected = screen == tab || (tab == "Options" && screen.startsWith("Options")), onClick = { if (tab == "Add") { selected = null; screen = "Edit" } else screen = tab }, icon = { Icon(icon, contentDescription = null) }, label = { Text(tab) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Orange, selectedTextColor = Orange, indicatorColor = Panel))
+                NavigationBarItem(selected = screen == tab || (tab == "Options" && screen.startsWith("Options")), onClick = { if (tab == "Add") { selected = null; screen = "Edit" } else screen = tab }, icon = { if (tab == "Options" && updateState.available != null) UpdateBeacon() else Icon(icon, contentDescription = null) }, label = { Text(tab, color = if (tab == "Options" && updateState.available != null) Orange else Color.Unspecified) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Orange, selectedTextColor = Orange, indicatorColor = Panel))
             }
         }
     }) { padding ->
@@ -220,7 +225,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                     items(books.filter { it.series.equals(seriesPage, true) }.sortedBy { if (it.seriesNumber == 0) Int.MAX_VALUE else it.seriesNumber }) { entry -> BookRow(entry) { selected = entry.id; screen = "Detail" } }
                 }
                 "Stats" -> ReadingAnalytics(books, prefs, wishlist)
-                "Options" -> OptionsScreen(backupWarning) { screen = it }
+                "Options" -> OptionsScreen(backupWarning, updateState.available) { screen = it }
                 "OptionsBackup" -> OptionsPage(onBack = { screen = "Options" }) {
                     if (backupWarning.isNotBlank()) Text("Automatic backup: " + backupWarning, color = MaterialTheme.colorScheme.error)
                     BackupPanel(booksJson = { BookCodec.encode(books + wishlist) }, onRestore = { restored ->
@@ -234,7 +239,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                         persist(next); books = next
                     }
                 }
-                "OptionsUpdates" -> OptionsPage(onBack = { screen = "Options" }) { UpdatePanelContent() }
+                "OptionsUpdates" -> OptionsPage(onBack = { screen = "Options" }) { UpdatePanelContent(updateState) }
                 "OptionsAbout" -> OptionsPage(onBack = { screen = "Options" }) { OptionsAbout() }
                 "Detail" -> if (book != null) {
                     BookDetailScreen(
@@ -287,3 +292,19 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     }
 }
 
+
+@Composable
+private fun UpdateBeacon() {
+    val transition = rememberInfiniteTransition(label = "Update beacon")
+    val alpha by transition.animateFloat(
+        initialValue = 0.18f, targetValue = 0.65f,
+        animationSpec = infiniteRepeatable(tween(1100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "Glow"
+    )
+    BadgedBox(badge = { Badge(containerColor = Orange) }) {
+        Icon(Icons.Default.Settings, contentDescription = "Update available", tint = Orange,
+            modifier = Modifier.size(24.dp).drawBehind {
+                drawCircle(brush = Brush.radialGradient(listOf(Orange.copy(alpha = alpha), Color.Transparent), center = center, radius = size.width * 0.95f), radius = size.width * 0.95f)
+            })
+    }
+}
