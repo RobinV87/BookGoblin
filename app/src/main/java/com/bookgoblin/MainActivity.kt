@@ -832,3 +832,120 @@ private fun readJournal(array: JSONArray?): List<JournalNote> = if(array == null
         items(visible,key={it.id}){b->Column { BookRow(b){onOpen(b)};Text(b.ownedFormats.sorted().joinToString(" · ").ifBlank{"Ownership not specified"},color=Muted,fontSize=12.sp,modifier=Modifier.padding(start=8.dp)) }}
     }
 }
+
+
+@Composable
+private fun JournalWritingEditor(note: JournalNote, bookTitle: String, preview: Boolean,
+    onPreview: (Boolean) -> Unit, reveal: Boolean, onReveal: () -> Unit,
+    onClose: () -> Unit, onChange: (JournalNote) -> Unit, onDelete: () -> Unit) {
+    val context = LocalContext.current
+    var metadata by remember(note.id) { mutableStateOf(false) }
+    var menu by remember(note.id) { mutableStateOf(false) }
+    var message by remember(note.id) { mutableStateOf("") }
+    var editor by remember(note.id) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(note.body)) }
+    LaunchedEffect(note.body) {
+        if (editor.text != note.body) editor = editor.copy(text = note.body,
+            selection = androidx.compose.ui.text.TextRange(editor.selection.end.coerceIn(0, note.body.length)))
+    }
+    fun update(value: androidx.compose.ui.text.input.TextFieldValue) {
+        editor = value
+        if (value.text != note.body) onChange(note.copy(body = value.text))
+    }
+    fun format(prefix: String, suffix: String = "", placeholder: String = "") {
+        val start = editor.selection.min
+        val end = editor.selection.max
+        val selected = editor.text.substring(start, end)
+        val middle = selected.ifEmpty { placeholder }
+        val insertion = prefix + middle + suffix
+        val text = editor.text.replaceRange(start, end, insertion)
+        val cursor = start + prefix.length
+        update(androidx.compose.ui.text.input.TextFieldValue(text,
+            androidx.compose.ui.text.TextRange(cursor, cursor + middle.length)))
+    }
+    val markdown = "# " + note.title + "\n\n" + note.reference + "\n\n" + note.body
+    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        if (uri != null) message = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(markdown.toByteArray(Charsets.UTF_8)) }
+                ?: error("Cannot open destination")
+            "Markdown exported"
+        }.getOrElse { "Export failed: " + (it.message ?: "Unknown error") }
+    }
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to notes", tint = Orange) }
+            Column(Modifier.weight(1f)) {
+                Text("SCRIPTORIUM", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                Text(bookTitle, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text("Saved locally", color = Muted, fontSize = 11.sp)
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "Note actions") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(if (note.pinned) "Unpin note" else "Pin note") }, onClick = { menu = false; onChange(note.copy(pinned = !note.pinned)) })
+                    DropdownMenuItem(text = { Text(if (note.spoiler) "Remove spoiler flag" else "Mark as spoiler") }, onClick = { menu = false; onChange(note.copy(spoiler = !note.spoiler)) })
+                    DropdownMenuItem(text = { Text("Share Markdown") }, onClick = {
+                        menu = false
+                        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/markdown"; putExtra(android.content.Intent.EXTRA_TEXT, markdown)
+                        }
+                        context.startActivity(android.content.Intent.createChooser(intent, "Share Markdown"))
+                    })
+                    DropdownMenuItem(text = { Text("Save .md file") }, onClick = {
+                        menu = false; export.launch(note.title.ifBlank { "note" }.replace(Regex("[^\\p{L}\\p{N}_ -]"), "_") + ".md")
+                    })
+                    DropdownMenuItem(text = { Text("Delete note", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; onDelete() })
+                }
+            }
+        }
+        TextField(note.title, { onChange(note.copy(title = it)) }, Modifier.fillMaxWidth(),
+            placeholder = { Text("Untitled note") }, singleLine = true,
+            textStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = Orange))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { metadata = !metadata }) { Text(if (metadata) "Hide details" else "Details  ▾", color = Orange) }
+            Text(listOf(note.reference, note.tags).filter { it.isNotBlank() }.joinToString(" · "), Modifier.weight(1f), color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (metadata) {
+            OutlinedTextField(note.reference, { onChange(note.copy(reference = it)) }, Modifier.fillMaxWidth(), label = { Text("Page / chapter / timestamp") }, singleLine = true)
+            OutlinedTextField(note.tags, { onChange(note.copy(tags = it)) }, Modifier.fillMaxWidth(), label = { Text("Tags, comma separated") }, singleLine = true)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(false to "Write", true to "Preview").forEach { (mode, label) ->
+                FilterChip(selected = preview == mode, onClick = { onPreview(mode) }, label = { Text(label) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Orange.copy(alpha = 0.18f), selectedLabelColor = Orange))
+            }
+        }
+        if (!preview) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { format("# ", "", "Heading") }) { Text("H1") }
+                TextButton(onClick = { format("## ", "", "Heading") }) { Text("H2") }
+                IconButton(onClick = { format("**", "**", "bold") }) { Icon(Icons.Default.FormatBold, "Bold", tint = Orange) }
+                IconButton(onClick = { format("*", "*", "italic") }) { Icon(Icons.Default.FormatItalic, "Italic", tint = Orange) }
+                IconButton(onClick = { format("> ", "", "Quote") }) { Icon(Icons.Default.FormatQuote, "Quote", tint = Orange) }
+                IconButton(onClick = { format("- ", "", "Item") }) { Icon(Icons.Default.FormatListBulleted, "List", tint = Orange) }
+                TextButton(onClick = { format("- [ ] ", "", "Task") }) { Text("Task") }
+                IconButton(onClick = { format("[", "](https://)", "Link") }) { Icon(Icons.Default.Link, "Link", tint = Orange) }
+                TextButton(onClick = { format(Char(96).toString(), Char(96).toString(), "code") }) { Text("Code") }
+                TextButton(onClick = { format("\n| Column | Value |\n| --- | --- |\n| ", " | Value |\n", "Item") }) { Text("Table") }
+            }
+            HorizontalDivider(color = Muted.copy(alpha = 0.25f))
+            TextField(editor, { update(it) }, Modifier.fillMaxWidth().weight(1f),
+                placeholder = { Text("Start writing…", color = Muted) },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp),
+                colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, cursorColor = Orange))
+        } else {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
+                if (note.spoiler && !reveal) TextButton(onClick = onReveal) { Text("Reveal spoiler") }
+                else MarkdownPreview(note.body)
+            }
+        }
+        HorizontalDivider(color = Muted.copy(alpha = 0.25f))
+        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(note.body.trim().split(Regex("\\s+")).count { it.isNotBlank() }.toString() + " words", color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Text(if (message.isNotBlank()) message else listOfNotNull("Pinned".takeIf { note.pinned }, "Spoiler".takeIf { note.spoiler }, "Markdown").joinToString(" · "), color = Muted, fontSize = 12.sp)
+        }
+    }
+}
