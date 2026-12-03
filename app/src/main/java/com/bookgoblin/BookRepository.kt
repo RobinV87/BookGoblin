@@ -4,7 +4,6 @@ import android.content.SharedPreferences
 import android.content.Context
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONObject
 import org.json.JSONArray
 
@@ -19,15 +18,7 @@ internal object BookCodec {
 }
 
 internal class BookRepository(context: Context, private val preferences: SharedPreferences) {
-    private val helper = object : SQLiteOpenHelper(context.applicationContext, "bookgoblin.db", null, 1) {
-        override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE books (id TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL, payload TEXT NOT NULL)")
-            db.execSQL("CREATE TABLE storage_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
-        }
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            error("Unsupported database migration")
-        }
-    }
+    private val database = openBookDatabase(context)
 
     private fun replace(db: SQLiteDatabase, raw: JSONArray) {
         db.delete("books", null, null)
@@ -50,9 +41,7 @@ internal class BookRepository(context: Context, private val preferences: SharedP
     }
 
     private fun migrate(db: SQLiteDatabase) {
-        db.beginTransaction()
-        try {
-            val migrated = db.query("storage_meta", arrayOf("value"), "key = ?", arrayOf("legacy_import"), null, null, null).use { it.moveToFirst() }
+        val migrated = db.query("storage_meta", arrayOf("value"), "key = ?", arrayOf("legacy_import"), null, null, null).use { it.moveToFirst() }
             if (!migrated) {
                 val raw = JSONArray(preferences.getString("books", "[]") ?: error("Missing legacy library"))
                 val expected = BookCodec.decode(raw.toString())
@@ -63,24 +52,26 @@ internal class BookRepository(context: Context, private val preferences: SharedP
                     put("value", "1")
                 })
             }
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
     }
 
-    @Synchronized fun load(): List<Book> {
-        val db = helper.writableDatabase
+    @Synchronized fun load(): List<Book> = database.transaction { db ->
         migrate(db)
-        return BookCodec.decode(read(db).toString())
+        BookCodec.decode(read(db).toString())
     }
 
     @Synchronized fun save(books: List<Book>) {
-        val db = helper.writableDatabase
-        migrate(db)
-        db.beginTransaction()
-        try {
+        database.transaction { db ->
+            migrate(db)
             replace(db, JSONArray(BookCodec.encode(books)))
             check(BookCodec.decode(read(db).toString()) == books) { "Library verification failed" }
-            db.setTransactionSuccessful()
-        } finally { db.endTransaction() }
+        }
     }
+}
+
+internal fun createBookSchema(db: SQLiteDatabase) {
+    db.execSQL("CREATE TABLE books (id TEXT PRIMARY KEY NOT NULL, position INTEGER NOT NULL, payload TEXT NOT NULL)")
+    db.execSQL("CREATE TABLE storage_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
+}
+internal interface BookDatabase {
+    fun <T> transaction(block: (SQLiteDatabase) -> T): T
 }
