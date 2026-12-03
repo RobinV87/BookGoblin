@@ -105,6 +105,7 @@ import java.time.YearMonth
     var coverLocked by remember(existing?.id) { mutableStateOf(existing?.coverLocked ?: false) }
     var gallery by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    var discovery by remember(existing?.id) { mutableStateOf(existing == null && suggestion == null) }
     var isbnBusy by remember { mutableStateOf(false) }
     fun findIsbn(raw: String) {
         val code=validIsbn(raw)
@@ -116,7 +117,7 @@ import java.time.YearMonth
                     title=result.title;author=result.author;language=result.language;publisher=result.publisher;editionKey=result.editionKey;workKey=result.workKey.orEmpty();description="";year=result.year?.toString().orEmpty()
                     if(type!="Audiobook" && total.isBlank())total=result.pages?.toString().orEmpty()
                     if(!coverLocked && result.coverUrl!=null)cover=result.coverUrl
-                    ownedFormats=ownedFormats+"Physical (other)";lookupEnabled=false;showResults=false
+                    ownedFormats=ownedFormats+"Physical (other)";lookupEnabled=false;showResults=false;discovery=false
                 }
             } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){error="ISBN lookup unavailable. Enter details manually."} finally{isbnBusy=false}
         }
@@ -141,7 +142,6 @@ import java.time.YearMonth
             } catch (_: Exception) { error = "Couldn’t open that image. Please choose another." }
         }
     }
-    var discovery by remember(existing?.id) { mutableStateOf(existing == null && suggestion == null) }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onCancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
@@ -203,7 +203,7 @@ import java.time.YearMonth
                     }
                 }
             }
-            TextButton(onClick = { showResults = false; lookupEnabled = false; lookupStatus = "" }) { Text("Enter details manually") }
+            TextButton(onClick = { showResults = false; lookupEnabled = false; lookupStatus = ""; discovery = false }) { Text("Enter details manually") }
         }
 
             }
@@ -222,8 +222,6 @@ import java.time.YearMonth
                         }
                     }
                     LibraryChoice("Status", status, statuses.toList(), { status = it })
-                    Text("Owned formats", color = Muted)
-                    Text(ownedFormats.sorted().joinToString(" · ").ifBlank { "Not selected" }, color = Orange)
                 }
             }
             var formatOpen by remember { mutableStateOf(false) }
