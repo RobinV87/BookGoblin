@@ -92,10 +92,11 @@ import java.time.YearMonth
 @Composable internal fun Empty(s: String) { Text(s, color = Muted, modifier = Modifier.padding(vertical = 24.dp)) }
 @Composable internal fun Stat(label: String, value: String) { Surface(shape = RoundedCornerShape(14.dp), color = Panel, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color(0xFF39332E))) { Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(label); Text(value, color = Orange, fontWeight = FontWeight.Bold) } } }
 @Composable internal fun Cover(b: Book, modifier: Modifier = Modifier) {
-    val coverData = remember(b.cover) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val coverData = remember(b.cover, context) {
         when {
-            b.cover.startsWith("https://covers.openlibrary.org/") -> b.cover
-            b.cover.isNotBlank() && !b.cover.contains("://") -> File(b.cover)
+            b.cover.startsWith("https://covers.openlibrary.org/") -> CoverStorage.cached(context, b.cover) ?: b.cover
+            b.cover.isNotBlank() && !b.cover.contains("://") -> File(b.cover).takeIf { it.isFile && it.length() > 0 }
             else -> null
         }
     }
