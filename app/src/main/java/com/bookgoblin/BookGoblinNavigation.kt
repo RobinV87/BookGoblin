@@ -134,10 +134,18 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                 delay(60_000)
             }
     }
-    val remoteCovers = books.map { it.id to it.cover }.filter { it.second.startsWith("https://covers.openlibrary.org/") }
-    LaunchedEffect(remoteCovers) {
-        for ((id, url) in remoteCovers) {
-            val local = withContext(Dispatchers.IO) { CoverStorage.download(coverContext, url) } ?: continue
+    val coverCandidates = books.filter { it.cover.startsWith("https://covers.openlibrary.org/") || (!it.coverLocked && it.cover.isBlank()) }
+    LaunchedEffect(coverCandidates.map { it.id to it.cover }) {
+        val resolved = withContext(Dispatchers.IO) {
+            coverCandidates.mapNotNull { entry ->
+                val source = entry.cover.ifBlank {
+                    if (entry.isbn.isNotBlank() && entry.isbn.matches(Regex("[0-9Xx-]+"))) "https://covers.openlibrary.org/b/isbn/${entry.isbn}-M.jpg"
+                    else ""
+                }
+                if (source.isBlank()) null else CoverStorage.download(coverContext, source)?.let { Triple(entry.id, entry.cover, it) }
+            }
+        }
+        for ((id, url, local) in resolved) {
             if (books.any { it.id == id && it.cover == url }) {
                 val next = books.map { if (it.id == id && it.cover == url) it.copy(cover = local) else it }
                 persist(next)
