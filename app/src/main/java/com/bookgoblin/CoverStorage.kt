@@ -11,15 +11,23 @@ import java.security.MessageDigest
 internal object CoverStorage {
     private const val MAX_BYTES = 5 * 1024 * 1024
 
-    fun download(context: Context, source: String): String? {
+    private val caches = java.util.concurrent.ConcurrentHashMap<String, ArtworkCache>()
+    private fun cache(context: Context): ArtworkCache {
+        val directory = File(context.filesDir, "covers")
+        return caches.computeIfAbsent(directory.absolutePath) { ArtworkCache(directory) }
+    }
+    fun cached(context: Context, source: String): File? = cache(context).cached(source)
+    fun download(context: Context, source: String): String? =
+        cache(context).resolve(source) { downloadUncached(context, source) }
+
+    private fun downloadUncached(context: Context, source: String): String? {
         var temporary: File? = null
         return try {
             val url = URL(source)
             if (url.protocol != "https" || url.host != "covers.openlibrary.org") return null
             val directory = File(context.filesDir, "covers")
             if (!directory.exists() && !directory.mkdirs()) return null
-            val key = MessageDigest.getInstance("SHA-256").digest(source.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
-            val target = File(directory, "remote-$key.jpg")
+            val target = cache(context).target(source)
             if (target.isFile && target.length() > 0) return target.absolutePath
             val connection = url.openConnection() as HttpsURLConnection
             val bytes = try {
