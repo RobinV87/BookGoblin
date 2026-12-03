@@ -12,6 +12,16 @@ internal object CoverStorage {
     private const val MAX_BYTES = 5 * 1024 * 1024
 
     fun download(context: Context, source: String): String? {
+        return try {
+            val url = URL(source)
+            if (url.protocol != "https" || url.host != "covers.openlibrary.org") return null
+            val directory = File(context.filesDir, "covers")
+            if (!directory.exists() && !directory.mkdirs()) return null
+            resolveBookArtwork(context, directory, source) { fetch(context, source) }
+        } catch (_: Exception) { null }
+    }
+
+    private fun fetch(context: Context, source: String): String? {
         var temporary: File? = null
         return try {
             val url = URL(source)
