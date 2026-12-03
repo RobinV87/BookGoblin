@@ -1,0 +1,5 @@
+# Portable backup pilot
+
+The authenticated build exports an engine ZIP containing one logical BookGoblin v2 JSON payload (data/library.json), including the existing embedded covers and settings. The manifest uses app ID com.bookgoblin and logical schema 1. Engine validation checks archive structure, sizes and checksums before existing domain validation and confirmation. Legacy JSON imports remain accepted. Default builds and automatic local snapshots retain the existing format.
+
+This deliberately avoids swapping the live SQLite directory or copying an open database. The existing restore callback, safety snapshot and staged covers remain responsible for application-level restoration. This is not a raw SQLite snapshot, separate asset export, merge, or journaled engine restore; settings and database are not a single crash-atomic transaction. The 50 MiB logical payload cap remains, and import buffers up to 64 MiB in memory. SAF readback verification is not provider atomicity. Device tests and broader recovery integration remain required.
