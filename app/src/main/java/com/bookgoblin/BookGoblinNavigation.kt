@@ -82,6 +82,13 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
         if (prefs.edit().putStringSet("favoriteAuthors", next).commit()) favoriteAuthors = next
     }
     var screen by remember { mutableStateOf("Home") }
+    var analyticsTitle by remember { mutableStateOf("") }
+    var analyticsIds by remember { mutableStateOf(emptySet<String>()) }
+    var analyticsQuery by remember { mutableStateOf("") }
+    var analyticsSort by remember { mutableStateOf("Title") }
+    var detailReturn by remember { mutableStateOf("Library") }
+    val analyticsScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    val analyticsResultsScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     var journalBook by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf("All") }
@@ -139,12 +146,12 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
         }
     }
     val book = books.find { it.id == selected }
-    BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection") { if (screen.startsWith("Options")) screen = "Options" else if (screen == "Collection") screen = "Home" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") authorReturn else if (screen == "Edit" && book != null) "Detail" else "Library" }
+    BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection" || screen == "AnalyticsResults") { if (screen.startsWith("Options")) screen = "Options" else if (screen == "Collection") screen = "Home" else if (screen == "AnalyticsResults") screen = "Stats" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") authorReturn else if (screen == "Edit" && book != null) "Detail" else if (screen == "Detail") detailReturn else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
         if (screen !in listOf("Edit", "Detail", "Journal")) NavigationBar(containerColor = Color(0xFF161616)) {
             listOf("Home", "Library", "Add", "Stats", "Options").forEach { tab ->
                 val icon = when (tab) { "Home" -> Icons.Default.Home; "Library" -> Icons.Default.MenuBook; "Add" -> Icons.Default.AddCircle; "Options" -> Icons.Default.Settings; else -> Icons.Default.BarChart }
-                NavigationBarItem(selected = screen == tab || (tab == "Options" && screen.startsWith("Options")), onClick = { if (tab == "Add") { selected = null; screen = "Edit" } else screen = tab }, icon = { if (tab == "Options" && updateState.available != null) UpdateBeacon() else Icon(icon, contentDescription = null) }, label = { Text(tab, color = if (tab == "Options" && updateState.available != null) Orange else Color.Unspecified) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Orange, selectedTextColor = Orange, indicatorColor = Panel))
+                NavigationBarItem(selected = screen == tab || (tab == "Stats" && screen == "AnalyticsResults") || (tab == "Options" && screen.startsWith("Options")), onClick = { detailReturn = "Library"; if (tab == "Add") { selected = null; screen = "Edit" } else screen = tab }, icon = { if (tab == "Options" && updateState.available != null) UpdateBeacon() else Icon(icon, contentDescription = null) }, label = { Text(tab, color = if (tab == "Options" && updateState.available != null) Orange else Color.Unspecified) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Orange, selectedTextColor = Orange, indicatorColor = Panel))
             }
         }
     }) { padding ->
@@ -231,7 +238,25 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                     item { TextButton(onClick = { screen = "Detail" }) { Text("← Back") }; SectionTitle(seriesPage); Text("In your library", color = Orange) }
                     items(books.filter { it.series.equals(seriesPage, true) }.sortedBy { if (it.seriesNumber == 0) Int.MAX_VALUE else it.seriesNumber }) { entry -> BookRow(entry) { selected = entry.id; screen = "Detail" } }
                 }
-                "Stats" -> ReadingAnalytics(books, prefs, wishlist)
+                "Stats" -> ReadingAnalytics(books, prefs, wishlist, onExplore = { label, matches ->
+                    analyticsTitle = label; analyticsIds = matches.map { it.id }.toSet(); analyticsQuery = ""; analyticsSort = "Title"; screen = "AnalyticsResults"
+                }, onOpen = { detailReturn = "Stats"; selected = it.id; screen = "Detail" }, listState = analyticsScroll)
+                "AnalyticsResults" -> {
+                    val matching = books.filter { it.id in analyticsIds }
+                    val filtered = matching.filter { it.title.contains(analyticsQuery, true) || it.author.contains(analyticsQuery, true) }
+                    val sorted = when (analyticsSort) { "Author" -> filtered.sortedBy { it.author.lowercase() }; "Year" -> filtered.sortedBy { if (it.year > 0) it.year else Int.MAX_VALUE }; else -> filtered.sortedBy { it.title.lowercase() } }
+                    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { screen = "Stats" }) { Text("← Reading stats") }
+                        SectionTitle(analyticsTitle)
+                        Text("${matching.size} books in your collection", color = Muted)
+                        OutlinedTextField(analyticsQuery, { analyticsQuery = it }, Modifier.fillMaxWidth(), label = { Text("Search these books") }, singleLine = true)
+                        LibraryChoice("Sort", analyticsSort, listOf("Title", "Author", "Year"), { analyticsSort = it })
+                        if (sorted.isEmpty()) Text("No matching books.", color = Muted)
+                        LazyColumn(Modifier.weight(1f), state = analyticsResultsScroll, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(sorted, key = { it.id }) { entry -> BookRow(entry) { detailReturn = "AnalyticsResults"; selected = entry.id; screen = "Detail" } }
+                        }
+                    }
+                }
                 "Options" -> OptionsScreen(backupWarning, updateState.available) { screen = it }
                 "OptionsBackup" -> OptionsPage(onBack = { screen = "Options" }) {
                     if (backupWarning.isNotBlank()) Text("Automatic backup: " + backupWarning, color = MaterialTheme.colorScheme.error)
@@ -273,7 +298,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                         favoriteAuthor = favoriteAuthors.any { it.equals(book.author.trim(), true) },
                         metadataBusy = metadataBusy,
                         metadataStatus = metadataStatus,
-                        onBack = { screen = "Library" },
+                        onBack = { screen = detailReturn },
                         onEdit = { screen = "Edit" },
                         onDelete = { confirmDelete = true },
                         onAuthor = { authorReturn = "Detail"; authorPage = book.author; screen = "Author" },
