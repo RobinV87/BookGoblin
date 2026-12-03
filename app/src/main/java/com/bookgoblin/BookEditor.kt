@@ -105,6 +105,7 @@ import java.time.YearMonth
     var coverLocked by remember(existing?.id) { mutableStateOf(existing?.coverLocked ?: false) }
     var gallery by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    var discovery by remember(existing?.id) { mutableStateOf(existing == null && suggestion == null) }
     var isbnBusy by remember { mutableStateOf(false) }
     fun findIsbn(raw: String) {
         val code=validIsbn(raw)
@@ -116,7 +117,7 @@ import java.time.YearMonth
                     title=result.title;author=result.author;language=result.language;publisher=result.publisher;editionKey=result.editionKey;workKey=result.workKey.orEmpty();description="";year=result.year?.toString().orEmpty()
                     if(type!="Audiobook" && total.isBlank())total=result.pages?.toString().orEmpty()
                     if(!coverLocked && result.coverUrl!=null)cover=result.coverUrl
-                    ownedFormats=ownedFormats+"Physical (other)";lookupEnabled=false;showResults=false
+                    ownedFormats=ownedFormats+"Physical (other)";lookupEnabled=false;showResults=false;discovery=false
                 }
             } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){error="ISBN lookup unavailable. Enter details manually."} finally{isbnBusy=false}
         }
@@ -141,8 +142,13 @@ import java.time.YearMonth
             } catch (_: Exception) { error = "Couldn’t open that image. Please choose another." }
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) { IconButton(onClick = onCancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; SectionTitle(if (existing == null) "Add to your hoard" else "Edit book") }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onCancel) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            SectionTitle(if (existing == null) "Add to your hoard" else "Edit book")
+        }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            EditorSection("Find a book", "Search or scan ISBN", discovery, { discovery = it }) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             SearchMode.entries.forEach { mode -> FilterChip(searchMode == mode, { searchMode = mode; lookupEnabled = true; selectedLookup++; detailStatus = "" }, label = { Text(mode.name) }) }
         }
@@ -155,7 +161,6 @@ import java.time.YearMonth
         OutlinedButton(enabled=!isbnBusy,onClick={scanner.launch(com.journeyapps.barcodescanner.ScanOptions().apply{setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.EAN_13);setPrompt("Scan book ISBN barcode");setBeepEnabled(false);setOrientationLocked(false)})}){Text("Scan ISBN barcode")}
         OutlinedTextField(isbn,{isbn=it},Modifier.fillMaxWidth(),label={Text("ISBN")},singleLine=true)
         TextButton(enabled=!isbnBusy,onClick={findIsbn(isbn)}){Text(if(isbnBusy)"Looking up ISBN…" else "Find ISBN")}
-        OutlinedTextField(title, { title = it; selectedLookup++; detailStatus = "" }, Modifier.fillMaxWidth(), label = { Text("Title *") }, singleLine = true)
         if (detailStatus.isNotBlank()) Text(detailStatus, color = Muted, fontSize = 12.sp)
         if (lookupStatus.isNotBlank()) Text(lookupStatus, color = Muted, fontSize = 12.sp)
         if (showResults && results.isNotEmpty()) {
@@ -187,6 +192,7 @@ import java.time.YearMonth
                         }
                     } else detailStatus = "Details from Open Library; check they match your edition."
                     showResults = false
+                    discovery = false
                     lookupStatus = "Details added from Open Library. You can edit them below."
                 }, shape = RoundedCornerShape(10.dp), color = Panel, border = BorderStroke(1.dp, Color(0xFF40372F))) {
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -197,43 +203,79 @@ import java.time.YearMonth
                     }
                 }
             }
-            TextButton(onClick = { showResults = false; lookupEnabled = false; lookupStatus = "" }) { Text("Enter details manually") }
+            TextButton(onClick = { showResults = false; lookupEnabled = false; lookupStatus = ""; discovery = false }) { Text("Enter details manually") }
         }
+
+            }
+            Surface(color = Panel, shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Book essentials", fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.width(64.dp).height(92.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF332115)).clickable { pickCover.launch("image/*") }, contentAlignment = Alignment.Center) {
+                            if (cover.isBlank()) Icon(Icons.Default.AddPhotoAlternate, "Add cover", tint = Orange)
+                            else AsyncImage(model = if (cover.startsWith("https://")) cover else File(cover), contentDescription = "Change cover", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedTextField(title, { title = it; selectedLookup++; detailStatus = "" }, Modifier.fillMaxWidth(), label = { Text("Title *") }, singleLine = true)
         OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth(), label = { Text("Author") }, singleLine = true)
-        OutlinedButton(onClick = { pickCover.launch("image/*") }) { Icon(Icons.Default.AddPhotoAlternate, null); Spacer(Modifier.width(8.dp)); Text(if (cover.isBlank()) "Add cover image" else "Change cover image") }
+
+                        }
+                    }
+                    LibraryChoice("Status", status, statuses.toList(), { status = it })
+                }
+            }
+            var formatOpen by remember { mutableStateOf(false) }
+            EditorSection("Ownership & cover", ownedFormats.sorted().joinToString(" · ").ifBlank { "Formats and artwork" }, formatOpen, { formatOpen = it }) {
         Text("Formats you own (select all that apply)",color=Orange)
         ownershipFormats.chunked(2).forEach { formats ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 formats.forEach { format -> FilterChip(selected = format in ownedFormats, onClick = { ownedFormats = if (format in ownedFormats) ownedFormats - format else ownedFormats + format }, label = { Text(format) }, modifier = Modifier.weight(1f)) }
             }
         }
-        if (cover.isNotBlank()) AsyncImage(model=if(cover.startsWith("https://")) cover else File(cover),contentDescription="Selected cover",modifier=Modifier.width(100.dp).height(150.dp),contentScale=ContentScale.Fit)
+        OutlinedButton(onClick = { pickCover.launch("image/*") }) { Icon(Icons.Default.AddPhotoAlternate, null); Spacer(Modifier.width(8.dp)); Text(if (cover.isBlank()) "Add cover image" else "Change cover image") }
         OutlinedButton(enabled=title.isNotBlank(),onClick={gallery=true}) { Text("Browse edition covers") }
         Row(verticalAlignment=Alignment.CenterVertically) { Checkbox(coverLocked,{coverLocked=it}); Text("Keep selected cover") }
         if(existing!=null) TextButton(onClick={cover=existing.cover;coverLocked=existing.coverLocked}){Text("Restore saved cover")}
-        if(gallery) CoverGallery(workKey,title,author,onDismiss={gallery=false},onSelect={cover=it;coverLocked=true;gallery=false})
-        SectionTitle("Reading progress"); Text("Reading type", color = Muted); Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { categories.forEach { FilterChip(type == it, { type = it }, label = { Text(it) }) } }
-        Text("Status", color = Muted); Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { statuses.forEach { FilterChip(status == it, { status = it }, label = { Text(it) }) } }
+
+
+            }
+            var readingOpen by remember { mutableStateOf(false) }
+            EditorSection("Reading progress", "$status · $progress / ${total.ifBlank { "?" }}", readingOpen, { readingOpen = it }) {
+        Text("Reading type", color = Muted); Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { categories.forEach { FilterChip(type == it, { type = it }, label = { Text(it) }) } }
         val unit = if (type == "Audiobook") "minutes" else "pages"
         OutlinedTextField(progress, { progress = it }, Modifier.fillMaxWidth(), label = { Text("Current $unit") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(total, { total = it }, Modifier.fillMaxWidth(), label = { Text("Total $unit (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-        SectionTitle("Edition information")
+
+            }
+            var editionOpen by remember { mutableStateOf(false) }
+            EditorSection("Edition information", bookLanguageName(language), editionOpen, { editionOpen = it }) {
         LibraryChoice("Book language", bookLanguageName(language), (bookLanguages.values + bookLanguageName(language)).distinct(), { choice -> language = bookLanguages.entries.firstOrNull { it.value == choice }?.key ?: language })
         OutlinedTextField(originalTitle, { originalTitle = it }, Modifier.fillMaxWidth(), label = { Text("Original title (optional)") })
         OutlinedTextField(publisher, { publisher = it }, Modifier.fillMaxWidth(), label = { Text("Publisher (optional)") })
         OutlinedTextField(translator, { translator = it }, Modifier.fillMaxWidth(), label = { Text("Translator (optional)") })
-        SectionTitle("Book information")
+
+            }
+            var infoOpen by remember { mutableStateOf(false) }
+            EditorSection("Book information", series.ifBlank { "Series, genre and description" }, infoOpen, { infoOpen = it }) {
         OutlinedTextField(series, { series = it }, Modifier.fillMaxWidth(), label = { Text("Series (optional)") }, singleLine = true)
         OutlinedTextField(description, { description = it }, Modifier.fillMaxWidth(), label = { Text("Book description") }, minLines = 3, maxLines = 6)
         OutlinedTextField(year, { year = it }, Modifier.fillMaxWidth(), label = { Text("First publication year (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(seriesNumber, { seriesNumber = it }, Modifier.fillMaxWidth(), label = { Text("Number in series (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
         OutlinedTextField(genre, { genre = it }, Modifier.fillMaxWidth(), label = { Text("Genre (optional)") }, singleLine = true)
         OutlinedTextField(lists, { lists = it }, Modifier.fillMaxWidth(), label = { Text("Custom lists, separated by commas") }, singleLine = true)
-        SectionTitle("Personal notes and rating")
+
+            }
+            var notesOpen by remember { mutableStateOf(false) }
+            EditorSection("Personal notes & rating", if (rating > 0) "$rating / 5 stars" else "Optional", notesOpen, { notesOpen = it }) {
         Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(favorite, { favorite = it }); Text("Favorite") }
         Text("Rating (optional)", color = Muted)
         Row { (1..5).forEach { n -> IconButton(onClick = { rating = if (rating == n) 0 else n }) { Icon(if (n <= rating) Icons.Default.Star else Icons.Default.StarBorder, "$n stars", tint = Orange) } } }
         OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), label = { Text("Notes") }, minLines = 3)
+
+            }
+        }
+        if(gallery) CoverGallery(workKey,title,author,onDismiss={gallery=false},onSelect={cover=it;coverLocked=true;gallery=false})
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         if (error.isNotBlank()) Text(error, color = Color(0xFFFFAA80))
         Button(enabled = detailStatus != "Looking for series information…", onClick = {
             val p = progress.toIntOrNull(); val t = if (total.isBlank()) 0 else total.toIntOrNull(); val sn = if (seriesNumber.isBlank()) 0 else seriesNumber.toIntOrNull()
@@ -241,11 +283,28 @@ import java.time.YearMonth
             if (year.isNotBlank() && year.toIntOrNull()?.let { it in 1..9999 } != true) error = "Enter a valid publication year."
             if (error.isEmpty() && p != null && t != null && sn != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover, series.trim(), sn, genre.trim(), rating, favorite, lists.trim(), existing?.history ?: emptyList(), year.toIntOrNull() ?: 0, workKey, description.trim(), coverLocked = coverLocked, ownedFormats = ownedFormats, isbn = isbn, language = language, publisher = publisher.trim(), editionKey = editionKey, originalTitle = originalTitle.trim(), translator = translator.trim(), journal = existing?.journal ?: emptyList(), wanted = existing?.wanted ?: false, priority = existing?.priority ?: "Normal", priceCents = existing?.priceCents ?: -1, purchaseLink = existing?.purchaseLink.orEmpty(), preferredFormat = existing?.preferredFormat.orEmpty()))
         }, modifier = Modifier.fillMaxWidth()) { Text("Save book") }
-        TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+
+
+        }
     }
 }
 
 
+
+@Composable private fun EditorSection(title: String, summary: String, expanded: Boolean, onExpanded: (Boolean) -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().clickable { onExpanded(!expanded) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontWeight = FontWeight.SemiBold)
+                    Text(summary, color = Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, if (expanded) "Collapse $title" else "Expand $title", tint = Orange)
+            }
+            if (expanded) Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+        }
+    }
+}
 
 @Composable internal fun CoverGallery(work: String,title: String,author: String,onDismiss: ()->Unit,onSelect: (String)->Unit) {
     var covers by remember { mutableStateOf<List<EditionCover>>(emptyList()) }
