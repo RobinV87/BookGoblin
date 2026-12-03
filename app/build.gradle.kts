@@ -28,6 +28,9 @@ android {
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
+    if (providers.gradleProperty("goblinEnginePilot").orNull == "true") {
+        implementation("com.goblinengine:goblinengine-android:0.3.0")
+    }
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("org.commonmark:commonmark:0.24.0")
     implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
@@ -38,4 +41,8 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+}
+
+if (providers.gradleProperty("goblinEnginePilot").orNull == "true") {
+    android.sourceSets.getByName("test").java.srcDir("src/enginePilotTest/kotlin")
 }
