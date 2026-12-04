@@ -55,8 +55,7 @@ internal fun makeBackup(context: Context, raw: String): ByteArray {
     return data
 }
 private fun parseBackup(context: Context, uri: Uri): Preview {
-    val bytes = context.contentResolver.openInputStream(uri)?.use { readBounded(it, MAX_BACKUP) } ?: throw IOException("Could not open file.")
-    return parseBackupBytes(bytes)
+    return parseBackupBytes(readPortableBackup(context, uri))
 }
 internal fun parseBackupBytes(bytes: ByteArray): Preview {
     require(bytes.size <= MAX_BACKUP) { "File is too large." }
@@ -106,7 +105,7 @@ internal fun BackupPanel(booksJson: () -> String, onRestore: (String, JSONObject
     LaunchedEffect(Unit) { try { snapshots = withContext(Dispatchers.IO) { AutomaticBackups.list(context) } } catch (e: Exception) { message = e.message ?: "Cannot list backups." } }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) { val raw = booksJson(); busy = true; scope.launch {
-            try { withContext(Dispatchers.IO) { val data = makeBackup(context, raw); (context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Cannot open destination")).use { it.write(data) } }; message = "Backup saved. Keep it somewhere private." }
+            try { withContext(Dispatchers.IO) { writePortableBackup(context, uri, makeBackup(context, raw)) }; message = "Backup saved. Keep it somewhere private." }
             catch (e: Exception) { message = e.message ?: "Could not save backup." }; busy = false
         } }
     }
@@ -116,7 +115,7 @@ internal fun BackupPanel(booksJson: () -> String, onRestore: (String, JSONObject
     Text("Backup & restore", style = MaterialTheme.typography.headlineSmall)
     Text("Export your library, saved covers, journals, reading history, wishlist, favourite authors and reading goals. Restore replaces this device’s library. Keep exported files private; they are not encrypted.")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(enabled = !busy, onClick = { export.launch("BookGoblin-backup.bookgoblin") }) { Text("Back up") }
+        OutlinedButton(enabled = !busy, onClick = { export.launch(portableBackupName()) }) { Text("Back up") }
         OutlinedButton(enabled = !busy, onClick = { importer.launch(arrayOf("*/*")) }) { Text("Restore") }
     }
     Text("Automatic local backups", style = MaterialTheme.typography.titleMedium)
