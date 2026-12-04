@@ -99,7 +99,7 @@ internal fun parseBackupBytes(bytes: ByteArray): Preview {
 }
 
 @Composable
-internal fun BackupPanel(booksJson: () -> String, onRestore: (String, JSONObject?) -> Unit) {
+internal fun BackupPanel(booksJson: () -> String, snapshot: ((File) -> Unit)?, onRestore: (String, JSONObject?) -> Unit) {
     val context = LocalContext.current; val scope = rememberCoroutineScope()
     var snapshots by remember { mutableStateOf<List<File>>(emptyList()) }; var message by remember { mutableStateOf("") }; var preview by remember { mutableStateOf<Preview?>(null) }; var busy by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { try { snapshots = withContext(Dispatchers.IO) { AutomaticBackups.list(context) } } catch (e: Exception) { message = e.message ?: "Cannot list backups." } }
@@ -117,6 +117,23 @@ internal fun BackupPanel(booksJson: () -> String, onRestore: (String, JSONObject
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(enabled = !busy, onClick = { export.launch(portableBackupName()) }) { Text("Back up") }
         OutlinedButton(enabled = !busy, onClick = { importer.launch(arrayOf("*/*")) }) { Text("Restore") }
+    }
+    if (snapshot != null) {
+        OutlinedButton(enabled = !busy, onClick = {
+            busy = true
+            scope.launch {
+                try {
+                    val file = withContext(Dispatchers.IO) {
+                        val folder = File(context.noBackupFilesDir, "database-snapshots")
+                        check(folder.isDirectory || folder.mkdirs())
+                        File(folder, "database-${UUID.randomUUID()}.zip").also { snapshot(it) }
+                    }
+                    message = "Database-only snapshot saved locally: ${file.name}. Use portable backups for full restoration."
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { message = e.message ?: "Database snapshot failed." }
+                finally { busy = false }
+            }
+        }) { Text("Create database-only snapshot") }
     }
     Text("Automatic local backups", style = MaterialTheme.typography.titleMedium)
     Text("Seven daily and seven safety/manual snapshots. Uninstalling or clearing app data removes them; export a separate backup for device loss.")
@@ -162,7 +179,7 @@ internal fun BackupPanel(booksJson: () -> String, onRestore: (String, JSONObject
                     staged.clear()
                     snapshots = withContext(Dispatchers.IO) { AutomaticBackups.list(context) }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { staged.forEach { it.delete() }; message = e.message ?: "Restore failed. Your previous library was kept." }
+                catch (e: Exception) { message = e.message ?: "Restore failed. Restart the app to recover if necessary." }
                 busy = false
             }
         }) { Text("Replace library") } })
