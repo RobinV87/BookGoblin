@@ -94,11 +94,11 @@ import java.time.YearMonth
 @Composable internal fun Cover(b: Book, modifier: Modifier = Modifier) {
     val context = LocalContext.current.applicationContext
     val coverData = key(b.cover) {
-        val resolved by produceState<File?>(initialValue = null, b.cover, context) {
+        val resolved by produceState<File?>(initialValue = null, b.cover, context, ArtworkRevision.value) {
             value = withContext(Dispatchers.IO) {
                 when {
                     b.cover.startsWith("https://covers.openlibrary.org/") ->
-                        CoverStorage.download(context, b.cover)?.let(::File)
+                        CoverStorage.cached(context, b.cover)
                     b.cover.isNotBlank() && !b.cover.contains("://") -> File(b.cover).takeIf { it.isFile }
                     else -> null
                 }
