@@ -29,6 +29,11 @@ class PortableCompatibilityTest {
         BackupExporter.export(app,schema,sources,zip.toPath())
         return zip.readBytes()
     }
+    private fun canonical(value: Any?): Any? = when (value) {
+        is JSONObject -> value.keys().asSequence().associateWith { canonical(value.get(it)) }
+        is JSONArray -> (0 until value.length()).map { canonical(value.get(it)) }
+        else -> value
+    }
     private fun decode(bytes: ByteArray) = decodePortableArchive(bytes,temp.root)
     private fun reject(bytes: ByteArray) {
         try { decode(bytes); fail("Expected rejection") } catch (_: Exception) {}
@@ -52,7 +57,7 @@ class PortableCompatibilityTest {
         encodePortableArchive(raw,dir,zip)
         ZipFile(zip).use { assertEquals(3,it.size()); assertNotNull(it.getEntry("data/assets/"+Storage.sha256(image)+".blob")) }
         val restored = JSONObject(decode(zip.readBytes()).toString(Charsets.UTF_8))
-        assertTrue(JSONObject(raw.toString(Charsets.UTF_8)).similar(restored))
+        assertEquals(canonical(JSONObject(raw.toString(Charsets.UTF_8))), canonical(restored))
     }
     @Test fun rejectsWrongAppFutureSchemaAndTruncation() {
         reject(archive(payload(),app="com.other"))
