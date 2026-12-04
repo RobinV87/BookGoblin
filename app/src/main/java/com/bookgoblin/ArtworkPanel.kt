@@ -30,6 +30,9 @@ private fun inspectArtwork(context: Context, book: Book): ArtworkStatus {
     })
 }
 
+internal fun missingArtworkIds(context: Context, books: List<Book>): Set<String> =
+    books.filterNot { inspectArtwork(context, it).stored }.map { it.id }.toSet()
+
 @Composable internal fun ArtworkPanel(books: List<Book>) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
@@ -37,7 +40,7 @@ private fun inspectArtwork(context: Context, book: Book): ArtworkStatus {
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
     suspend fun scan() { rows = withContext(Dispatchers.IO) { books.map { inspectArtwork(context, it) } } }
-    LaunchedEffect(books) { scan() }
+    LaunchedEffect(books, ArtworkRevision.value) { scan() }
     SectionTitle("Artwork manager")
     Text("Library browsing reads local files only. Download missing artwork here.")
     Stat("Books and wishlist", books.size.toString())

@@ -146,8 +146,19 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
             delay(1000)
         }
     }
+    var artworkReturn by remember { mutableStateOf("Options") }
+    var missingArtwork by remember { mutableStateOf(emptySet<String>()) }
+    var dismissedArtwork by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(books, wishlist, ArtworkRevision.value, screen) {
+        if (screen == "Library" || screen == "Home") {
+            val missing = withContext(Dispatchers.IO) { missingArtworkIds(coverContext, books + wishlist) }
+            missingArtwork = missing
+            dismissedArtwork = dismissedArtwork.intersect(missing)
+        }
+    }
+    val showArtworkNotice = missingArtwork.any { it !in dismissedArtwork }
     val book = books.find { it.id == selected }
-    BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection" || screen == "AnalyticsResults") { if (screen.startsWith("Options")) screen = "Options" else if (screen == "Collection") screen = "Home" else if (screen == "AnalyticsResults") screen = "Stats" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") authorReturn else if (screen == "Edit" && book != null) "Detail" else if (screen == "Detail") detailReturn else "Library" }
+    BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection" || screen == "AnalyticsResults") { if (screen == "OptionsArtwork") screen = artworkReturn else if (screen.startsWith("Options")) screen = "Options" else if (screen == "Collection") screen = "Home" else if (screen == "AnalyticsResults") screen = "Stats" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") authorReturn else if (screen == "Edit" && book != null) "Detail" else if (screen == "Detail") detailReturn else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
         if (screen !in listOf("Edit", "Detail", "Journal")) NavigationBar(containerColor = Color(0xFF161616)) {
             listOf("Home", "Library", "Add", "Stats", "Options").forEach { tab ->
@@ -160,6 +171,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
             when (screen) {
                 "Home" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item { Hero() }
+                    if (showArtworkNotice) item { Box(Modifier.padding(horizontal = 16.dp)) { MissingArtworkNotice(missingArtwork.size, { dismissedArtwork = missingArtwork }, { artworkReturn = "Home"; screen = "OptionsArtwork" }) } }
                     item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("My Library", "Books, manga & comics", Icons.Default.MenuBook, Modifier.weight(1f), true) { filter = "All"; screen = "Library" }; HomeTile("My Collection", "Physical & digital", Icons.Default.LibraryBooks, Modifier.weight(1f)) { screen = "Collection" } } }
                     item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Add a book", "Grow your hoard", Icons.Default.LibraryAdd, Modifier.weight(1f)) { selected = null; screen = "Edit" }; HomeTile("Stats", "Your reading progress", Icons.Default.BarChart, Modifier.weight(1f)) { screen = "Stats" } } }
                     item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Scriptorium", "${books.sumOf { it.journal.size }} notes", Icons.Default.Edit, Modifier.weight(1f)) { journalBook = null; screen = "Journal" }; HomeTile("Wishlist", "${wishlist.size} wanted", Icons.Default.FavoriteBorder, Modifier.weight(1f)) { screen = "Wishlist" } } }
@@ -172,6 +184,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                 "Collection" -> OwnershipCollection(books, onBack = { screen = "Home" }, onOpen = { selected = it.id; screen = "Detail" })
                 "Library" -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
                     Spacer(Modifier.height(20.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("YOUR COLLECTION", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp); SectionTitle("My Library") }; IconButton(onClick = { selected = null; screen = "Edit" }) { Icon(Icons.Default.AddCircle, "Add a book", tint = Orange, modifier = Modifier.size(30.dp)) } }
+                    if (showArtworkNotice) MissingArtworkNotice(missingArtwork.size, { dismissedArtwork = missingArtwork }, { artworkReturn = "Library"; screen = "OptionsArtwork" })
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), singleLine = true, placeholder = { Text("Search your collection") }, leadingIcon = { Icon(Icons.Default.Search, null) }, shape = RoundedCornerShape(14.dp))
                     val customLists = books.flatMap { tags(it.lists) }.distinctBy { it.lowercase() }.sorted()
                     val active = listOf(filter != "All", listFilter != "All lists", authorFilter != "Any", genreFilter != "Any", yearFilter != "Any", statusFilter != "Any", seriesFilter != "Any", ratingFilter != "Any").count { it }
@@ -258,8 +271,8 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                         }
                     }
                 }
-                "Options" -> OptionsScreen(backupWarning, updateState.available) { screen = it }
-                "OptionsArtwork" -> OptionsPage(onBack = { screen = "Options" }) { ArtworkPanel(books + wishlist) }
+                "Options" -> OptionsScreen(backupWarning, updateState.available) { artworkReturn = "Options"; screen = it }
+                "OptionsArtwork" -> OptionsPage(onBack = { screen = artworkReturn }) { ArtworkPanel(books + wishlist) }
                 "OptionsBackup" -> OptionsPage(onBack = { screen = "Options" }) {
                     if (backupWarning.isNotBlank()) Text("Automatic backup: " + backupWarning, color = MaterialTheme.colorScheme.error)
                     BackupPanel(booksJson = { BookCodec.encode(books + wishlist) }, snapshot = snapshot, onRestore = { restored, settings ->
@@ -345,5 +358,20 @@ private fun UpdateBeacon() {
             modifier = Modifier.size(24.dp).drawBehind {
                 drawCircle(brush = Brush.radialGradient(listOf(Orange.copy(alpha = alpha), Color.Transparent), center = center, radius = size.width * 0.95f), radius = size.width * 0.95f)
             })
+    }
+}
+
+@Composable
+private fun MissingArtworkNotice(count: Int, onLater: () -> Unit, onFind: () -> Unit) {
+    Surface(Modifier.fillMaxWidth().padding(vertical = 6.dp), color = Panel,
+        shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Orange.copy(alpha = 0.45f))) {
+        Column(Modifier.padding(12.dp)) {
+            Text("Missing book covers ($count)", color = Orange, fontWeight = FontWeight.Bold)
+            Text("Open Artwork Manager to download available covers or identify books that need a cover selected manually.", color = Muted, fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onLater) { Text("Later") }
+                TextButton(onClick = onFind) { Text("Find covers") }
+            }
+        }
     }
 }
