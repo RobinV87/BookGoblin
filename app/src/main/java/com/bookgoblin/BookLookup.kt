@@ -14,7 +14,7 @@ private fun fetchJson(url: String): JSONObject {
     connection.connectTimeout = 12_000; connection.readTimeout = 15_000
     connection.setRequestProperty("User-Agent", "BookGoblin/1.0 (Android book lookup)")
     try {
-        if (connection.responseCode != 200) throw IOException("Book lookup unavailable")
+        if (connection.responseCode != 200) throw IOException("HTTP ${connection.responseCode}")
         val data = connection.inputStream.use { input ->
             val out = ByteArrayOutputStream(); val buffer = ByteArray(8192)
             while (true) { val n = input.read(buffer); if (n < 0) break; if (out.size() + n > 2_000_000) throw IOException("Response too large"); out.write(buffer, 0, n) }
@@ -85,10 +85,13 @@ internal fun searchOpenLibrary(query: String, mode: SearchMode = SearchMode.All,
         } else p
         return parseSearchResults(fetchJson("https://openlibrary.org/search.json?$filtered&fields=$fields&limit=30"))
     }
-    val results = if (mode == SearchMode.Series) {
+    val results = try { if (mode == SearchMode.Series) {
         val direct = try { request(parameter) } catch (_: IOException) { emptyList() }
         if (direct.isEmpty()) request("q=$encoded") else direct
-    } else request(parameter)
+    } else request(parameter) } catch (e: IOException) {
+        return try { rankBooks(searchGoogleBooks(query, mode, language), query, mode) }
+        catch (fallback: IOException) { throw IOException("Open Library: ${e.message}; Google Books: ${fallback.message}", fallback) }
+    }
     return rankBooks(results, query, mode)
 }
 internal fun parseSeries(value: String): SeriesInfo? {
@@ -187,3 +190,24 @@ internal fun lookupIsbn(raw: String): BookResult? {
 
 internal val bookLanguages = linkedMapOf("" to "Unknown", "eng" to "English", "dut" to "Nederlands", "ger" to "Deutsch", "fre" to "Français", "spa" to "Español", "ita" to "Italiano", "por" to "Português", "jpn" to "日本語", "chi" to "中文", "pol" to "Polski", "rus" to "Русский", "ara" to "العربية")
 internal fun bookLanguageName(code: String): String = bookLanguages[code] ?: code
+
+private fun searchGoogleBooks(query: String, mode: SearchMode, language: String): List<BookResult> {
+    val term = when (mode) {
+        SearchMode.Title -> "intitle:$query"
+        SearchMode.Author -> "inauthor:$query"
+        else -> query
+    }
+    val lang = mapOf("eng" to "en", "dut" to "nl", "ger" to "de", "fre" to "fr", "spa" to "es", "ita" to "it", "por" to "pt", "jpn" to "ja", "chi" to "zh", "pol" to "pl", "rus" to "ru", "ara" to "ar")[language]
+    val suffix = lang?.let { "&langRestrict=$it" }.orEmpty()
+    val data = fetchJson("https://www.googleapis.com/books/v1/volumes?q=" + URLEncoder.encode(term, "UTF-8") + "&maxResults=30" + suffix)
+    val items = data.optJSONArray("items") ?: return emptyList()
+    return (0 until items.length()).mapNotNull { i ->
+        val v = items.optJSONObject(i)?.optJSONObject("volumeInfo") ?: return@mapNotNull null
+        val title = v.optString("title").trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val authors = v.optJSONArray("authors")
+        val author = if (authors == null) "" else (0 until minOf(authors.length(), 3)).joinToString(", ") { authors.optString(it) }
+        val ids = v.optJSONArray("industryIdentifiers")
+        val isbn = if (ids == null) "" else (0 until ids.length()).mapNotNull { validIsbn(ids.optJSONObject(it)?.optString("identifier").orEmpty()) }.firstOrNull().orEmpty()
+        BookResult(title, author, Regex("[0-9]{4}").find(v.optString("publishedDate"))?.value?.toIntOrNull(), v.optInt("pageCount").takeIf { it > 0 }, isbn.takeIf { it.isNotBlank() }?.let { "https://covers.openlibrary.org/b/isbn/$it-M.jpg?default=false" }, "", null, publisher = v.optString("publisher"), isbn = isbn)
+    }
+}
