@@ -54,6 +54,11 @@ internal class BookRepository(context: Context, private val preferences: SharedP
             }
     }
 
+    @Synchronized fun exportDatabaseSnapshot(destination: java.io.File) {
+        database.transaction { db -> migrate(db) }
+        database.exportSnapshot(destination)
+    }
+
     @Synchronized fun load(): List<Book> = database.transaction { db ->
         migrate(db)
         BookCodec.decode(read(db).toString())
@@ -73,5 +78,6 @@ internal fun createBookSchema(db: SQLiteDatabase) {
     db.execSQL("CREATE TABLE storage_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)")
 }
 internal interface BookDatabase {
+    fun exportSnapshot(destination: java.io.File) { error("Database snapshots require the engine pilot") }
     fun <T> transaction(block: (SQLiteDatabase) -> T): T
 }
