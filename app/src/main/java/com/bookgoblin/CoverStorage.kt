@@ -11,8 +11,15 @@ import java.security.MessageDigest
 internal object CoverStorage {
     private const val MAX_BYTES = 5 * 1024 * 1024
 
+    fun cached(context: Context, source: String): File? {
+        if (!source.startsWith("https://covers.openlibrary.org/")) return null
+        val key = MessageDigest.getInstance("SHA-256").digest(source.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
+        return File(context.filesDir, "covers/remote-$key.jpg").takeIf { it.isFile && it.length() > 0 }
+    }
+
     fun download(context: Context, source: String): String? {
         return try {
+            cached(context, source)?.let { return it.absolutePath }
             val url = URL(source)
             if (url.protocol != "https" || url.host != "covers.openlibrary.org") return null
             val directory = File(context.filesDir, "covers")

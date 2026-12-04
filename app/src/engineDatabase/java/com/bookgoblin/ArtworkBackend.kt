@@ -21,6 +21,7 @@ private fun owner(directory: File): ArtworkOwner = synchronized(artworkOwners) {
 internal fun resolveBookArtwork(context: Context, directory: File, source: String, fetch: () -> String?): String? {
     val owner = owner(directory)
     val target = owner.cache.target(source)
+    if (target.isFile && target.length() > 0) return target.absolutePath
     // Keep existing paths for the UI and legacy backup format. Never remove an existing cover.
     val result = owner.cache.resolve(source, fetch) ?: return null
     val file = File(result)
