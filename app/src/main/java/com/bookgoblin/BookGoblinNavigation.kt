@@ -51,7 +51,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 @Composable
-internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, persistAll: (List<Book>) -> Unit) {
+internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, snapshot: ((File) -> Unit)?, persistAll: (List<Book>) -> Unit) {
     var books by remember { mutableStateOf(initial.filterNot { it.wanted }) }
     var wishlist by remember { mutableStateOf(initial.filter { it.wanted }) }
     var wishlistMode by remember { mutableStateOf(false) }
@@ -260,26 +260,12 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                 "Options" -> OptionsScreen(backupWarning, updateState.available) { screen = it }
                 "OptionsBackup" -> OptionsPage(onBack = { screen = "Options" }) {
                     if (backupWarning.isNotBlank()) Text("Automatic backup: " + backupWarning, color = MaterialTheme.colorScheme.error)
-                    BackupPanel(booksJson = { BookCodec.encode(books + wishlist) }, onRestore = { restored, settings ->
+                    BackupPanel(booksJson = { BookCodec.encode(books + wishlist) }, snapshot = snapshot, onRestore = { restored, settings ->
                         val next = BookCodec.decode(restored)
-                        val previousAuthors = favoriteAuthors
-                        val previousPages = prefs.getInt("analyticsPageGoal", 20)
-                        val previousMinutes = prefs.getInt("analyticsMinuteGoal", 30)
                         val authors = settings?.getJSONArray("favoriteAuthors")?.let { array ->
                             (0 until array.length()).map { array.getString(it) }.toSet()
                         }
-                        try {
-                            if (settings != null && authors != null) {
-                                check(prefs.edit().putStringSet("favoriteAuthors", authors)
-                                    .putInt("analyticsPageGoal", settings.getInt("analyticsPageGoal"))
-                                    .putInt("analyticsMinuteGoal", settings.getInt("analyticsMinuteGoal")).commit()) { "Could not restore reading settings." }
-                            }
-                            persistAll(next)
-                        } catch (e: Exception) {
-                            if (settings != null) check(prefs.edit().putStringSet("favoriteAuthors", previousAuthors)
-                                .putInt("analyticsPageGoal", previousPages).putInt("analyticsMinuteGoal", previousMinutes).commit()) { "Settings rollback failed. Use the safety snapshot." }
-                            throw e
-                        }
+                        LiveRestoreJournal.replace(coverContext, prefs, BookCodec.encode(books + wishlist), next, settings, persistAll)
                         if (authors != null) favoriteAuthors = authors
                         books = next.filterNot { it.wanted }; wishlist = next.filter { it.wanted }; selected = null
                     })
