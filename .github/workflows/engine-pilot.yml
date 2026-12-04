@@ -24,5 +24,6 @@ jobs:
           GOBLINENGINE_TOKEN: ${{ secrets.GOBLINENGINE_TOKEN }}
         run: |
           test -n "$GOBLINENGINE_TOKEN" || { echo "::error::Missing environment secret"; exit 1; }
-          ./gradlew --no-daemon -PgoblinEnginePilot=true :app:assembleDebug :app:testDebugUnitTest --tests com.bookgoblin.EngineDependencyTest
+          ./gradlew --no-daemon -PgoblinEnginePilot=true :app:assembleDebug :app:testDebugUnitTest
           find app/build/test-results/testDebugUnitTest -name '*EngineDependencyTest.xml' | grep -q .
+          find app/build/test-results/testDebugUnitTest -name '*PortableCompatibilityTest.xml' | grep -q .
