@@ -10,5 +10,13 @@ internal fun openBookDatabase(context: Context): BookDatabase = object : BookDat
         override fun create(db: SQLiteDatabase) = createBookSchema(db)
         override fun upgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = error("Unsupported database migration")
     })
+    override fun exportSnapshot(destination: java.io.File) {
+        owner.snapshot(context.cacheDir.canonicalFile).use { snapshot ->
+            com.goblinengine.BackupExporter.export(
+                "com.bookgoblin.database", snapshot.schemaVersion,
+                listOf(snapshot.backupSource()), destination.toPath()
+            )
+        }
+    }
     override fun <T> transaction(block: (SQLiteDatabase) -> T): T = owner.transaction(block)
 }
