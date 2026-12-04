@@ -122,7 +122,8 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     val coverContext = LocalContext.current.applicationContext
     var backupWarning by remember { mutableStateOf("") }
     val updateState = remember { UpdateCheckState() }
-    LaunchedEffect(Unit) { updateState.check(coverContext) }
+    val isolatedPilot = coverContext.packageName == "com.bookgoblin.enginepilot"
+    LaunchedEffect(Unit) { if (!isolatedPilot) updateState.check(coverContext) }
     LaunchedEffect(Unit) {
             while (true) {
                 val snapshot = BookCodec.encode(books + wishlist)
@@ -276,7 +277,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                         persist(next); books = next
                     }
                 }
-                "OptionsUpdates" -> OptionsPage(onBack = { screen = "Options" }) { UpdatePanelContent(updateState) }
+                "OptionsUpdates" -> OptionsPage(onBack = { screen = "Options" }) { if (isolatedPilot) Text("Updates disabled in the isolated engine pilot.") else UpdatePanelContent(updateState) }
                 "OptionsAbout" -> OptionsPage(onBack = { screen = "Options" }) { OptionsAbout() }
                 "Detail" -> if (book != null) {
                     BookDetailScreen(

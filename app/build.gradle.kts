@@ -7,11 +7,17 @@ val buildNumber = providers.gradleProperty("bookGoblinBuildNumber").map(String::
 val updateKey = providers.environmentVariable("BOOKGOBLIN_UPDATE_KEYSTORE")
 val releaseName = providers.gradleProperty("bookGoblinVersionName").orElse("0.1")
 val releaseStore = providers.environmentVariable("BOOKGOBLIN_RELEASE_KEYSTORE")
+val isolatedPilot = providers.gradleProperty("goblinIsolatedPilot").orNull == "true"
+require(!isolatedPilot || providers.gradleProperty("goblinEnginePilot").orNull == "true")
 android {
     namespace = "com.bookgoblin"
     compileSdk = 37
     defaultConfig { applicationId = "com.bookgoblin"; minSdk = 26; targetSdk = 37; versionCode = buildNumber.get(); versionName = releaseName.get() }
-    defaultConfig { testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig {
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["bookGoblinLabel"] = if (isolatedPilot) "BookGoblin Engine Pilot" else "BookGoblin"
+        if (isolatedPilot) applicationId = "com.bookgoblin.enginepilot"
+    }
     signingConfigs {
         create("production") {
             releaseStore.orNull?.let { storeFile = file(it) }
