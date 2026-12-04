@@ -1,0 +1,3 @@
+# Isolated device pilot
+
+Build with `-PgoblinEnginePilot=true -PgoblinIsolatedPilot=true :app:assembleDebug`. Application ID com.bookgoblin.enginepilot, launcher label BookGoblin Engine Pilot. Production updater disabled. Separate sandbox; import an externally exported production backup, never uninstall production. Test counts, covers, notes, wishlist, goals, edit/relaunch, portable export/import and database-only snapshot. This does not test in-place production upgrade or actual interrupted restore. Do not distribute private engine APK through public artifacts. Private GoblinEngine repository hosts the manual build workflow.
