@@ -31,6 +31,8 @@ internal fun OptionsScreen(backupWarning: String, available: PublicBuild?, onOpe
             Column {
                 OptionRow(Icons.Default.Backup, "Backup & restore", if (backupWarning.isBlank()) "Local snapshots and portable backups" else "Automatic backup needs attention") { onOpen("OptionsBackup") }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                OptionRow(Icons.Default.MenuBook, "Artwork manager", "Scan and repair missing covers") { onOpen("OptionsArtwork") }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 OptionRow(Icons.Default.LibraryAdd, "Import library", "Goodreads and StoryGraph CSV") { onOpen("OptionsImport") }
             }
         }

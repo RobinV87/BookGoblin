@@ -9,6 +9,8 @@ import javax.net.ssl.HttpsURLConnection
 import java.security.MessageDigest
 
 internal object CoverStorage {
+    private val diagnostics = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun diagnostic(source: String): String = diagnostics[source] ?: "Not attempted or retry cooldown"
     private const val MAX_BYTES = 5 * 1024 * 1024
 
     fun cached(context: Context, source: String): File? {
@@ -41,7 +43,7 @@ internal object CoverStorage {
                 connection.connectTimeout = 8000
                 connection.readTimeout = 10000
                 connection.instanceFollowRedirects = false
-                if (connection.responseCode != 200) return null
+                if (connection.responseCode != 200) { diagnostics[source] = "HTTP ${connection.responseCode}"; return null }
                 connection.inputStream.use { input ->
                     val output = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(8192)
@@ -56,7 +58,7 @@ internal object CoverStorage {
             } finally { connection.disconnect() }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth < 2 || bounds.outHeight < 2 || bounds.outWidth > 20000 || bounds.outHeight > 20000) return null
+            if (bounds.outWidth < 2 || bounds.outHeight < 2 || bounds.outWidth > 20000 || bounds.outHeight > 20000) { diagnostics[source] = "Invalid image dimensions"; return null }
             var sample = 1
             while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 1800) sample *= 2
             val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
@@ -71,6 +73,6 @@ internal object CoverStorage {
                     target.absolutePath
                 } finally { if (scaled !== bitmap) scaled.recycle() }
             } finally { bitmap.recycle() }
-        } catch (_: Exception) { null } finally { temporary?.delete() }
+        } catch (e: Exception) { diagnostics[source] = e.javaClass.simpleName; null } finally { temporary?.delete() }
     }
 }

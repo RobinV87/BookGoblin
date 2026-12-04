@@ -135,17 +135,6 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                 delay(60_000)
             }
     }
-    val remoteCovers = books.map { it.id to it.cover }.filter { it.second.startsWith("https://covers.openlibrary.org/") }
-    LaunchedEffect(remoteCovers) {
-        for ((id, url) in remoteCovers) {
-            val local = withContext(Dispatchers.IO) { CoverStorage.download(coverContext, url) } ?: continue
-            if (books.any { it.id == id && it.cover == url }) {
-                val next = books.map { if (it.id == id && it.cover == url) it.copy(cover = local) else it }
-                persist(next)
-                books = next
-            }
-        }
-    }
     val book = books.find { it.id == selected }
     BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection" || screen == "AnalyticsResults") { if (screen.startsWith("Options")) screen = "Options" else if (screen == "Collection") screen = "Home" else if (screen == "AnalyticsResults") screen = "Stats" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") authorReturn else if (screen == "Edit" && book != null) "Detail" else if (screen == "Detail") detailReturn else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
@@ -259,6 +248,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                     }
                 }
                 "Options" -> OptionsScreen(backupWarning, updateState.available) { screen = it }
+                "OptionsArtwork" -> OptionsPage(onBack = { screen = "Options" }) { ArtworkPanel(books + wishlist) }
                 "OptionsBackup" -> OptionsPage(onBack = { screen = "Options" }) {
                     if (backupWarning.isNotBlank()) Text("Automatic backup: " + backupWarning, color = MaterialTheme.colorScheme.error)
                     BackupPanel(booksJson = { BookCodec.encode(books + wishlist) }, snapshot = snapshot, onRestore = { restored, settings ->
