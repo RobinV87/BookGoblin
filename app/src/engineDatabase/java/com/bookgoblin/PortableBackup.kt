@@ -2,7 +2,7 @@ package com.bookgoblin
 
 import android.content.Context
 import android.net.Uri
-import android.util.Base64
+import java.util.Base64
 import org.json.JSONObject
 import com.goblinengine.Storage
 import com.goblinengine.BackupRestore
@@ -22,17 +22,24 @@ private val limits = BackupLimits(maxEntries = 10001, maxFileBytes = MAX_PAYLOAD
 internal fun portableBackupName() = "BookGoblin-backup.zip"
 
 internal fun writePortableBackup(context: Context, uri: Uri, data: ByteArray) {
-    require(data.size <= MAX_PAYLOAD)
     val work = Files.createTempDirectory(context.cacheDir.toPath(), "book-export-").toFile()
     try {
-        val root = JSONObject(data.toString(Charsets.UTF_8))
+        val archive = File(work, "backup.zip")
+        encodePortableArchive(data, work, archive)
+        DocumentStorage(context).exportNew(archive, uri, MAX_ARCHIVE)
+    } finally { work.deleteRecursively() }
+}
+
+internal fun encodePortableArchive(data: ByteArray, work: File, archive: File) {
+    require(data.size <= MAX_PAYLOAD)
+    val root = JSONObject(data.toString(Charsets.UTF_8))
         val books = root.getJSONArray("books")
         val sources = mutableListOf<BackupSource>()
         val seen = mutableSetOf<String>()
         for (i in 0 until books.length()) {
             val book = books.getJSONObject(i)
             if (!book.has("coverData")) continue
-            val image = Base64.decode(book.getString("coverData"), Base64.DEFAULT)
+            val image = Base64.getDecoder().decode(book.getString("coverData"))
             require(image.size in 1..5 * 1024 * 1024)
             val hash = Storage.sha256(image)
             if (seen.add(hash)) {
@@ -44,19 +51,20 @@ internal fun writePortableBackup(context: Context, uri: Uri, data: ByteArray) {
         }
         val payload = File(work, "library.json").apply { writeText(root.toString(), Charsets.UTF_8) }
         sources.add(BackupSource(PAYLOAD, payload.toPath()))
-        val archive = File(work, "backup.zip")
         BackupExporter.export("com.bookgoblin", 2, sources, archive.toPath(), limits)
-        DocumentStorage(context).exportNew(archive, uri, MAX_ARCHIVE)
-    } finally { work.deleteRecursively() }
 }
 
 internal fun readPortableBackup(context: Context, uri: Uri): ByteArray {
-    // Stage once so format detection and validation use the same bytes.
-    val work = Files.createTempDirectory(context.cacheDir.toPath(), "book-import-").toFile()
+    val bytes = context.contentResolver.openInputStream(uri)?.use { readBounded(it, MAX_ARCHIVE.toInt()) }
+        ?: throw IOException("Could not open file.")
+    return decodePortableArchive(bytes, context.cacheDir)
+}
+
+internal fun decodePortableArchive(bytes: ByteArray, staging: File): ByteArray {
+    require(bytes.size <= MAX_ARCHIVE)
+    val work = Files.createTempDirectory(staging.toPath(), "book-import-").toFile()
     try {
         val staged = File(work, "incoming")
-        val bytes = context.contentResolver.openInputStream(uri)?.use { readBounded(it, MAX_ARCHIVE.toInt()) }
-            ?: throw IOException("Could not open file.")
         if (bytes.size < 4 || bytes[0] != 0x50.toByte() || bytes[1] != 0x4b.toByte()) {
             require(bytes.size <= MAX_PAYLOAD)
             return bytes
@@ -90,7 +98,7 @@ internal fun readPortableBackup(context: Context, uri: Uri): ByteArray {
             expanded += ((image.size.toLong() + 2) / 3) * 4
             require(expanded <= MAX_PAYLOAD)
             book.remove("coverAsset")
-            book.put("coverData", Base64.encodeToString(image, Base64.NO_WRAP))
+            book.put("coverData", Base64.getEncoder().encodeToString(image))
         }
         require(manifest.entries.map { it.path }.toSet() == expected)
         return root.toString().toByteArray(Charsets.UTF_8).also { require(it.size <= MAX_PAYLOAD) }
