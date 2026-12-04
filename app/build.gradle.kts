@@ -11,6 +11,7 @@ android {
     namespace = "com.bookgoblin"
     compileSdk = 37
     defaultConfig { applicationId = "com.bookgoblin"; minSdk = 26; targetSdk = 37; versionCode = buildNumber.get(); versionName = releaseName.get() }
+    defaultConfig { testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     signingConfigs {
         create("production") {
             releaseStore.orNull?.let { storeFile = file(it) }
@@ -30,6 +31,9 @@ kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarg
 dependencies {
     if (providers.gradleProperty("goblinEnginePilot").orNull == "true") {
         implementation("com.goblinengine:goblinengine-android:0.3.0")
+        androidTestImplementation("androidx.test:runner:1.6.2")
+        androidTestImplementation("androidx.test.ext:junit:1.2.1")
+        androidTestImplementation("androidx.test:core:1.6.1")
     }
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("org.commonmark:commonmark:0.24.0")
@@ -45,6 +49,7 @@ dependencies {
 
 if (providers.gradleProperty("goblinEnginePilot").orNull == "true") {
     android.sourceSets.getByName("test").java.srcDir("src/enginePilotTest/kotlin")
+    android.sourceSets.getByName("androidTest").java.srcDir("src/engineRuntimeTest/kotlin")
 }
 
 android.sourceSets.getByName("main").java.srcDir(

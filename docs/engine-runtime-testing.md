@@ -1,0 +1,3 @@
+# Runtime gate
+
+Manual authenticated main workflow runs JVM verification followed by fresh API 26 and 36 emulators. Private package credentials are scoped to the APK build step, not the emulator action. APKs are not uploaded. Instrumentation exercises legacy preferences import, repository save/load, database snapshot integrity and isolation, and real PNG archive roundtrip through Android preview validation. Run only on disposable CI emulators; the migration fixture uses the normal database name. No UI, SAF provider, live restore interruption or physical device acceptance is established by these tests. Snapshot UI and live recovery remain separate work.
