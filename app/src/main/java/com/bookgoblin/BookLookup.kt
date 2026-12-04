@@ -178,7 +178,7 @@ internal fun validIsbn(raw: String): String? {
 }
 internal fun lookupIsbn(raw: String): BookResult? {
     val isbn=validIsbn(raw) ?: return null
-    val e=fetchJson("https://openlibrary.org/isbn/$isbn.json")
+    val e=try { fetchJson("https://openlibrary.org/isbn/$isbn.json") } catch (e: IOException) { if (e.message == "HTTP 404") return null; throw e }
     val title=e.optString("title").takeIf{it.isNotBlank()} ?: return null
     val work=e.optJSONArray("works")?.optJSONObject(0)?.optString("key")?.takeIf{it.matches(Regex("/works/OL[0-9]+W"))}
     val w=work?.let{fetchJson("https://openlibrary.org$it.json")}

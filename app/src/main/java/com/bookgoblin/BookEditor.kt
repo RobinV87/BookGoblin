@@ -107,23 +107,39 @@ import java.time.YearMonth
     val context = LocalContext.current
     var discovery by remember(existing?.id) { mutableStateOf(existing == null && suggestion == null) }
     var isbnBusy by remember { mutableStateOf(false) }
+    var isbnNotice by remember { mutableStateOf("") }
     fun findIsbn(raw: String) {
         val code=validIsbn(raw)
-        if(code==null){error="Invalid ISBN checksum";return}
-        isbn=code;isbnBusy=true;error=""
+        if(isbnBusy)return
+        discovery=true
+        if(code==null){isbnNotice="This barcode is not a valid ISBN. Scan another barcode or enter the ISBN manually.";return}
+        isbn=code;isbnBusy=true;error="";isbnNotice=""
         lookupScope.launch {
             try { val result=withContext(Dispatchers.IO){lookupIsbn(code)}
-                if(result==null)error="No edition found for ISBN" else {
+                if(result==null)isbnNotice="No book found for ISBN $code. Try another scan, search by title, or enter details manually." else {
                     title=result.title;author=result.author;language=result.language;publisher=result.publisher;editionKey=result.editionKey;workKey=result.workKey.orEmpty();description="";year=result.year?.toString().orEmpty()
                     if(type!="Audiobook" && total.isBlank())total=result.pages?.toString().orEmpty()
                     if(!coverLocked && result.coverUrl!=null)cover=result.coverUrl
                     ownedFormats=ownedFormats+"Physical (other)";lookupEnabled=false;showResults=false;discovery=false
                 }
-            } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){error="ISBN lookup unavailable. Enter details manually."} finally{isbnBusy=false}
+            } catch(e:kotlinx.coroutines.CancellationException){throw e} catch(e:Exception){isbnNotice="Could not look up ISBN $code. ${e.message ?: "Connection or provider error"}. Retry or enter details manually."} finally{isbnBusy=false}
         }
     }
-    val scanner=rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()){ result -> result.contents?.let{findIsbn(it)} }
-    LaunchedEffect(scanOnEntry) { if(scanOnEntry) { onScanStarted(); scanner.launch(com.journeyapps.barcodescanner.ScanOptions().apply { setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.EAN_13); setPrompt("Scan book ISBN barcode"); setBeepEnabled(false); setOrientationLocked(false) }) } }
+    val scanner=rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()){ result ->
+        if (result.contents != null) findIsbn(result.contents)
+        else { discovery = true; isbnNotice = "Scan cancelled. You can scan again or enter details manually." }
+    }
+    fun scanBarcode() {
+        isbnNotice = ""
+        scanner.launch(com.journeyapps.barcodescanner.ScanOptions().apply {
+            setCaptureActivity(PortraitScanActivity::class.java)
+            setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.EAN_13)
+            setPrompt("Scan book ISBN barcode")
+            setBeepEnabled(false)
+            setOrientationLocked(true)
+        })
+    }
+    LaunchedEffect(scanOnEntry) { if(scanOnEntry) { onScanStarted(); scanBarcode() } }
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             try {
@@ -158,9 +174,17 @@ import java.time.YearMonth
         })
         OutlinedTextField(searchQuery, { searchQuery = it; lookupEnabled = true; selectedLookup++; detailStatus = "" }, Modifier.fillMaxWidth(), label = { Text(if (searchMode == SearchMode.All) "Search books" else "Search by " + searchMode.name.lowercase()) }, singleLine = true)
         Text(if (searchMode == SearchMode.Series) "Series matches depend on Open Library metadata; other related books may appear." else "Search Open Library by title, author or series.", color = Muted, fontSize = 12.sp)
-        OutlinedButton(enabled=!isbnBusy,onClick={scanner.launch(com.journeyapps.barcodescanner.ScanOptions().apply{setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.EAN_13);setPrompt("Scan book ISBN barcode");setBeepEnabled(false);setOrientationLocked(false)})}){Text("Scan ISBN barcode")}
+        OutlinedButton(enabled=!isbnBusy,onClick={scanBarcode()}){Text("Scan ISBN barcode")}
         OutlinedTextField(isbn,{isbn=it},Modifier.fillMaxWidth(),label={Text("ISBN")},singleLine=true)
         TextButton(enabled=!isbnBusy,onClick={findIsbn(isbn)}){Text(if(isbnBusy)"Looking up ISBN…" else "Find ISBN")}
+        if (isbnNotice.isNotBlank()) {
+            Surface(color = Panel, shape = RoundedCornerShape(12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text(isbnNotice, color = Color(0xFFFFAA80))
+                    TextButton(onClick = { isbnNotice = ""; discovery = false; lookupEnabled = false; showResults = false }) { Text("Enter details manually") }
+                }
+            }
+        }
         if (detailStatus.isNotBlank()) Text(detailStatus, color = Muted, fontSize = 12.sp)
         if (lookupStatus.isNotBlank()) Text(lookupStatus, color = Muted, fontSize = 12.sp)
         if (showResults && results.isNotEmpty()) {
