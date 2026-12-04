@@ -135,6 +135,17 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                 delay(60_000)
             }
     }
+    val artworkSources = (books + wishlist).map { it.cover }.filter { it.startsWith("https://covers.openlibrary.org/") }.distinct()
+    LaunchedEffect(artworkSources) {
+        for (source in artworkSources) {
+            val downloaded = withContext(Dispatchers.IO) {
+                if (CoverStorage.cached(coverContext, source) != null) false
+                else CoverStorage.download(coverContext, source) != null
+            }
+            if (downloaded) ArtworkRevision.value++
+            delay(1000)
+        }
+    }
     val book = books.find { it.id == selected }
     BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection" || screen == "AnalyticsResults") { if (screen.startsWith("Options")) screen = "Options" else if (screen == "Collection") screen = "Home" else if (screen == "AnalyticsResults") screen = "Stats" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") authorReturn else if (screen == "Edit" && book != null) "Detail" else if (screen == "Detail") detailReturn else "Library" }
     Scaffold(containerColor = Background, bottomBar = {

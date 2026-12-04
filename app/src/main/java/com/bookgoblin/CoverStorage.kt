@@ -28,6 +28,45 @@ internal object CoverStorage {
         } catch (_: Exception) { null }
     }
 
+    private fun fetchBytes(initial: URL, source: String): ByteArray? {
+        var url = initial
+        repeat(5) {
+            val host = url.host.lowercase(java.util.Locale.ROOT)
+            if (url.protocol != "https" || url.userInfo != null || (url.port != -1 && url.port != 443) ||
+                !(host == "covers.openlibrary.org" || host == "archive.org" || host.endsWith(".archive.org"))) {
+                diagnostics[source] = "Untrusted cover redirect"
+                return null
+            }
+            val connection = url.openConnection() as HttpsURLConnection
+            try {
+                connection.connectTimeout = 8000
+                connection.readTimeout = 10000
+                connection.instanceFollowRedirects = false
+                connection.setRequestProperty("User-Agent", "BookGoblin/1.0")
+                val status = connection.responseCode
+                if (status in listOf(301, 302, 303, 307, 308)) {
+                    val location = connection.getHeaderField("Location") ?: return null
+                    url = URL(url, location)
+                } else {
+                    if (status != 200) { diagnostics[source] = "HTTP $status"; return null }
+                    return connection.inputStream.use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            if (output.size() + count > MAX_BYTES) { diagnostics[source] = "Image too large"; return null }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    }
+                }
+            } finally { connection.disconnect() }
+        }
+        diagnostics[source] = "Too many redirects"
+        return null
+    }
+
     private fun fetch(context: Context, source: String): String? {
         var temporary: File? = null
         return try {
@@ -38,24 +77,7 @@ internal object CoverStorage {
             val key = MessageDigest.getInstance("SHA-256").digest(source.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it.toInt() and 255) }
             val target = File(directory, "remote-$key.jpg")
             if (target.isFile && target.length() > 0) return target.absolutePath
-            val connection = url.openConnection() as HttpsURLConnection
-            val bytes = try {
-                connection.connectTimeout = 8000
-                connection.readTimeout = 10000
-                connection.instanceFollowRedirects = false
-                if (connection.responseCode != 200) { diagnostics[source] = "HTTP ${connection.responseCode}"; return null }
-                connection.inputStream.use { input ->
-                    val output = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        if (output.size() + count > MAX_BYTES) return null
-                        output.write(buffer, 0, count)
-                    }
-                    output.toByteArray()
-                }
-            } finally { connection.disconnect() }
+            val bytes = fetchBytes(url, source) ?: return null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth < 2 || bounds.outHeight < 2 || bounds.outWidth > 20000 || bounds.outHeight > 20000) { diagnostics[source] = "Invalid image dimensions"; return null }

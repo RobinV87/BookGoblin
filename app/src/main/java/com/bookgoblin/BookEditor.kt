@@ -92,13 +92,13 @@ import java.time.YearMonth
         val query = searchQuery.trim()
         results = emptyList()
         if (!lookupEnabled || query.length < 3) { lookupStatus = ""; return@LaunchedEffect }
-        lookupStatus = "Searching Open Library…"
+        lookupStatus = "Searching book providers…"
         delay(700)
         try {
             results = withContext(Dispatchers.IO) { searchOpenLibrary(query, searchMode, searchLanguage) }
             showResults = true
             lookupStatus = if (results.isEmpty()) "No results found. You can enter the details yourself." else "Choose a matching book"
-        } catch (_: java.io.IOException) { lookupStatus = "Search unavailable. Check your connection or enter details manually."; showResults = false }
+        } catch (e: java.io.IOException) { lookupStatus = "Search unavailable: ${e.message ?: e.javaClass.simpleName}. You can enter details manually."; showResults = false }
         catch (_: org.json.JSONException) { lookupStatus = "Couldn’t read the search results. You can enter details manually."; showResults = false }
     }
     var cover by remember(existing?.id) { mutableStateOf(existing?.cover ?: suggestion?.coverUrl ?: "") }
@@ -193,7 +193,7 @@ import java.time.YearMonth
                     } else detailStatus = "Details from Open Library; check they match your edition."
                     showResults = false
                     discovery = false
-                    lookupStatus = "Details added from Open Library. You can edit them below."
+                    lookupStatus = "Details added from book search. You can edit them below."
                 }, shape = RoundedCornerShape(10.dp), color = Panel, border = BorderStroke(1.dp, Color(0xFF40372F))) {
                     Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (result.coverUrl != null) AsyncImage(model = result.coverUrl, contentDescription = null, modifier = Modifier.width(45.dp).height(64.dp).clip(RoundedCornerShape(5.dp)), contentScale = ContentScale.Crop)
