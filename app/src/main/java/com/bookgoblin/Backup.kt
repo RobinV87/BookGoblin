@@ -38,8 +38,9 @@ internal fun makeBackup(context: Context, raw: String): ByteArray {
     for (i in 0 until books.length()) {
         val b = books.getJSONObject(i)
         val path = b.optString("cover")
-        if (path.isNotBlank() && !path.startsWith("https://covers.openlibrary.org/")) {
-            val file = File(path).canonicalFile
+        val local = if (path.startsWith("https://covers.openlibrary.org/")) CoverStorage.cached(context, path) else if (path.isNotBlank()) File(path) else null
+        if (local != null) {
+            val file = local.canonicalFile
             require(file.parentFile == folder && file.isFile) { "A selected cover is missing. Restore or replace it before exporting." }
             val bytes = file.inputStream().use { readBounded(it, MAX_COVER) }
             b.put("coverData", Base64.encodeToString(bytes, Base64.NO_WRAP)); b.put("cover", "")

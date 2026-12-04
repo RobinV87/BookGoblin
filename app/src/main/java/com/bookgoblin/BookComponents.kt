@@ -92,11 +92,15 @@ import java.time.YearMonth
 @Composable internal fun Empty(s: String) { Text(s, color = Muted, modifier = Modifier.padding(vertical = 24.dp)) }
 @Composable internal fun Stat(label: String, value: String) { Surface(shape = RoundedCornerShape(14.dp), color = Panel, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color(0xFF39332E))) { Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(label); Text(value, color = Orange, fontWeight = FontWeight.Bold) } } }
 @Composable internal fun Cover(b: Book, modifier: Modifier = Modifier) {
-    val coverData = remember(b.cover) {
-        when {
-            b.cover.startsWith("https://covers.openlibrary.org/") -> b.cover
-            b.cover.isNotBlank() && !b.cover.contains("://") -> File(b.cover)
-            else -> null
+    val context = LocalContext.current.applicationContext
+    val coverData by produceState<File?>(initialValue = null, b.cover, context) {
+        value = withContext(Dispatchers.IO) {
+            when {
+                b.cover.startsWith("https://covers.openlibrary.org/") ->
+                    CoverStorage.cached(context, b.cover) ?: CoverStorage.download(context, b.cover)?.let(::File)
+                b.cover.isNotBlank() && !b.cover.contains("://") -> File(b.cover).takeIf { it.isFile }
+                else -> null
+            }
         }
     }
     Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF63381B), Color(0xFF23170F), Color(0xFF16110D))), RoundedCornerShape(8.dp)).border(1.dp, Color(0xFF68442C), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
