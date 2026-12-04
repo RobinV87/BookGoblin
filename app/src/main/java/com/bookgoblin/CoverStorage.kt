@@ -11,6 +11,11 @@ import java.security.MessageDigest
 internal object CoverStorage {
     private const val MAX_BYTES = 5 * 1024 * 1024
 
+    fun cached(context: Context, source: String): File? {
+        if (!source.startsWith("https://covers.openlibrary.org/")) return null
+        return cachedBookArtwork(File(context.filesDir, "covers"), source)
+    }
+
     fun download(context: Context, source: String): String? {
         return try {
             val url = URL(source)

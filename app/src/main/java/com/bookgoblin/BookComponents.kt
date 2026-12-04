@@ -92,12 +92,19 @@ import java.time.YearMonth
 @Composable internal fun Empty(s: String) { Text(s, color = Muted, modifier = Modifier.padding(vertical = 24.dp)) }
 @Composable internal fun Stat(label: String, value: String) { Surface(shape = RoundedCornerShape(14.dp), color = Panel, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Color(0xFF39332E))) { Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(label); Text(value, color = Orange, fontWeight = FontWeight.Bold) } } }
 @Composable internal fun Cover(b: Book, modifier: Modifier = Modifier) {
-    val coverData = remember(b.cover) {
-        when {
-            b.cover.startsWith("https://covers.openlibrary.org/") -> b.cover
-            b.cover.isNotBlank() && !b.cover.contains("://") -> File(b.cover)
-            else -> null
+    val context = LocalContext.current.applicationContext
+    val coverData = key(b.cover) {
+        val resolved by produceState<File?>(initialValue = null, b.cover, context) {
+            value = withContext(Dispatchers.IO) {
+                when {
+                    b.cover.startsWith("https://covers.openlibrary.org/") ->
+                        CoverStorage.download(context, b.cover)?.let(::File)
+                    b.cover.isNotBlank() && !b.cover.contains("://") -> File(b.cover).takeIf { it.isFile }
+                    else -> null
+                }
+            }
         }
+        resolved
     }
     Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF63381B), Color(0xFF23170F), Color(0xFF16110D))), RoundedCornerShape(8.dp)).border(1.dp, Color(0xFF68442C), RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
         Column(Modifier.padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) { Icon(if (b.type == "Audiobook") Icons.Default.Headphones else Icons.Default.MenuBook, contentDescription = null, tint = Orange, modifier = Modifier.size(28.dp)); Spacer(Modifier.height(8.dp)); Text(b.title, color = Color(0xFFFFD4A2), textAlign = TextAlign.Center, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
