@@ -9,7 +9,8 @@ import java.net.URL
 
 internal data class BookResult(val title: String, val author: String, val year: Int?, val pages: Int?, val coverUrl: String?, val genres: String, val workKey: String?, val seriesNames: List<String> = emptyList(), val language: String = "", val publisher: String = "", val editionKey: String = "", val isbn: String = "")
 internal data class SeriesInfo(val name: String, val number: Int?)
-private fun fetchJson(url: String): JSONObject {
+private fun fetchJson(url: String): JSONObject = engineFetchJson(url) ?: legacyFetchJson(url)
+private fun legacyFetchJson(url: String): JSONObject {
     val connection = URL(url).openConnection() as HttpURLConnection
     connection.connectTimeout = 12_000; connection.readTimeout = 15_000
     connection.setRequestProperty("User-Agent", "BookGoblin/1.0 (Android book lookup)")
