@@ -7,6 +7,10 @@ on:
         type: boolean
         default: true
         required: true
+      engine_verification:
+        description: 'Verify GoblinEngine in-place update candidate (never publishes)'
+        type: boolean
+        default: false
       release_notes:
         description: 'Optional changelog override (leave empty to use CHANGELOG.md)'
         type: string
@@ -34,6 +38,7 @@ jobs:
   release:
     if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/android-build-')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     needs: validate
+    environment: goblinengine
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -45,6 +50,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          cache-disabled: true
       - name: Validate release version
         env:
           TAG_NAME: ${{ github.ref_name }}
@@ -100,7 +107,29 @@ jobs:
           printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/bookgoblin.keystore"
           test -s "$RUNNER_TEMP/bookgoblin.keystore"
           echo "BOOKGOBLIN_RELEASE_KEYSTORE=$RUNNER_TEMP/bookgoblin.keystore" >> "$GITHUB_ENV"
+      - name: Verify engine release request
+        if: inputs.engine_verification
+        env:
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: test "$VERIFY_ONLY" = true || { echo '::error::Engine candidates must be verification-only'; exit 1; }
+      - name: Validate engine candidate
+        if: inputs.engine_verification
+        env:
+          GOBLINENGINE_USER: RobinV87
+          GOBLINENGINE_TOKEN: ${{ secrets.GOBLINENGINE_TOKEN }}
+        run: |
+          test -n "$GOBLINENGINE_TOKEN"
+          ./gradlew --no-daemon -PgoblinEnginePilot=true :app:lintDebug :app:testDebugUnitTest
+          find app/build/test-results/testDebugUnitTest -name '*EngineDependencyTest.xml' | grep -q .
+          find app/build/test-results/testDebugUnitTest -name '*PortableCompatibilityTest.xml' | grep -q .
+      - name: Build signed engine candidate
+        if: inputs.engine_verification
+        env:
+          GOBLINENGINE_USER: RobinV87
+          GOBLINENGINE_TOKEN: ${{ secrets.GOBLINENGINE_TOKEN }}
+        run: ./gradlew --no-daemon -PgoblinEnginePilot=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
       - name: Build signed release
+        if: "!inputs.engine_verification"
         run: ./gradlew "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
       - name: Verify package and installed certificate continuity
         env:
@@ -125,7 +154,7 @@ jobs:
           cp "$apk" BookGoblin-Android.apk
           sha256sum BookGoblin-Android.apk > BookGoblin-Android.apk.sha256
       - name: Save verification APK
-        if: inputs.verify_only
+        if: inputs.verify_only && !inputs.engine_verification
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: BookGoblin-release-verification
@@ -134,7 +163,7 @@ jobs:
             BookGoblin-Android.apk.sha256
           if-no-files-found: error
       - name: Publish stable release
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.verify_only)
+        if: '!inputs.engine_verification && (github.event_name == ''push'' || (github.event_name == ''workflow_dispatch'' && !inputs.verify_only))'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
