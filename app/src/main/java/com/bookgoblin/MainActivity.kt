@@ -50,6 +50,7 @@ import java.time.YearMonth
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        initializeBookNetwork(applicationContext)
         val prefs = getSharedPreferences("bookgoblin", MODE_PRIVATE)
         val repository = BookRepository(applicationContext, prefs)
         val initial = try { LiveRestoreJournal.recover(applicationContext, prefs, repository::save); repository.load() } catch (_: Exception) { null }
