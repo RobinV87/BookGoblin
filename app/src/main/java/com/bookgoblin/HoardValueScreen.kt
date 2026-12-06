@@ -19,6 +19,8 @@ import java.math.BigDecimal
 import java.text.NumberFormat
 import java.util.Locale
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 internal fun appraisalPrice(raw: String): Long? {
     if (raw.isBlank()) return -1
@@ -34,6 +36,11 @@ private fun money(cents: Long): String =
 @Composable
 internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (String, Long) -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var lookupMessage by remember { mutableStateOf("") }
+    var quotes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    var lookupJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var selected by remember { mutableStateOf(books.map { it.id }.toSet()) }
     var editing by remember { mutableStateOf<Book?>(null) }
     var input by remember { mutableStateOf("") }
@@ -43,7 +50,7 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
     var count by remember { mutableIntStateOf(0) }
     var receipt by remember { mutableStateOf(false) }
     var selectedCount by remember { mutableIntStateOf(0) }
-    val priced = books.filter { it.id in selected && it.appraisalCents in 0..100_000_000L }
+    val priced = books.filter { it.id in selected }.map { book -> if (book.appraisalCents < 0 && HoardPriceLookup.eligible(book)) book.copy(appraisalCents = quotes[book.id + ":" + book.isbn] ?: -1) else book }.filter { it.appraisalCents in 0..100_000_000L }
     val run = snapshot
     LaunchedEffect(run, reduced) {
         if (run != null) {
@@ -63,7 +70,7 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
         TextButton(onClick = { if (snapshot != null) { snapshot = null; receipt = false } else onBack() }) { Text("← Back") }
         Text("Hoard Value", style = MaterialTheme.typography.headlineMedium)
         if (run == null) {
-            Text("Manual estimated replacement value · EUR. Not a resale guarantee.")
+            Text("Manual estimates and NL ebook retail list prices · EUR. Physical books require manual pricing.")
             Text("${priced.size} of ${books.count { it.id in selected }} selected books priced")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { selected = books.map { it.id }.toSet() }) { Text("Select all") }
@@ -71,6 +78,29 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
                 Checkbox(checked = reduced, onCheckedChange = { reduced = it })
                 Text("Skip motion")
             }
+            if (busy) {
+                TextButton(onClick = { lookupJob?.cancel() }) { Text("Cancel lookup") }
+            } else {
+                TextButton(enabled = books.any { it.id in selected && it.appraisalCents < 0 && HoardPriceLookup.eligible(it) }, onClick = {
+                    val targets = books.filter { it.id in selected && it.appraisalCents < 0 && HoardPriceLookup.eligible(it) }.take(50)
+                    busy = true
+                    lookupJob = scope.launch {
+                        var found = 0
+                        var failures = 0
+                        try {
+                            targets.forEachIndexed { index, book ->
+                                lookupMessage = "Checking ${index + 1} of ${targets.size} ebook ISBNs"
+                                val quote = try { HoardPriceLookup.lookup(context, book) } catch (e: CancellationException) { throw e } catch (e: Exception) { failures++; null }
+                                val key = book.id + ":" + book.isbn
+                                quotes = if (quote != null) { found++; quotes + (key to quote) } else quotes - key
+                                delay(350)
+                            }
+                            lookupMessage = "$found prices found · $failures service errors · up to 50 per lookup"
+                        } finally { busy = false }
+                    }
+                }) { Text("Find ebook prices (NL)") }
+            }
+            if (lookupMessage.isNotBlank()) Text(lookupMessage)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(books, key = { it.id }) { book ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -78,12 +108,12 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
                         Cover(book, Modifier.width(40.dp).height(60.dp))
                         Text(book.title, Modifier.weight(1f).padding(8.dp))
                         TextButton(onClick = { editing = book; input = if (book.appraisalCents >= 0) BigDecimal.valueOf(book.appraisalCents, 2).toPlainString() else ""; error = false }) {
-                            Text(if (book.appraisalCents >= 0) money(book.appraisalCents) else "Set price")
+                            Text(if (book.appraisalCents >= 0) money(book.appraisalCents) + " · manual" else if (HoardPriceLookup.eligible(book) && quotes.containsKey(book.id + ":" + book.isbn)) money(quotes.getValue(book.id + ":" + book.isbn)) + " · retail" else "Set price")
                         }
                     }
                 }
             }
-            Button(enabled = priced.isNotEmpty(), onClick = { selectedCount = books.count { it.id in selected }; count = 0; receipt = false; snapshot = priced.toList() }, modifier = Modifier.fillMaxWidth()) { Text("Appraise ${priced.size} books") }
+            Button(enabled = priced.isNotEmpty() && !busy, onClick = { selectedCount = books.count { it.id in selected }; count = 0; receipt = false; snapshot = priced.toList() }, modifier = Modifier.fillMaxWidth()) { Text("Appraise ${priced.size} books") }
         } else {
             val total = run.take(count).sumOf { it.appraisalCents }
             Text(money(total), style = MaterialTheme.typography.headlineLarge, color = Orange)
@@ -99,7 +129,7 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
                 items(run.take(count), key = { it.id }) { book -> Cover(book, Modifier.fillMaxWidth().aspectRatio(.68f)) }
             }
             if (receipt) {
-                val summary = "BOOKGOBLIN • HOARD RECEIPT\nManual estimated replacement value\n${java.time.LocalDate.now()}\n${run.size} of $selectedCount selected books priced\nTotal: ${money(total)}\nAverage: ${money(total / run.size)}\nNot a guaranteed resale price."
+                val summary = "BOOKGOBLIN • HOARD RECEIPT\nManual estimates / NL ebook retail list prices\n${java.time.LocalDate.now()}\n${run.size} of $selectedCount selected books priced\nTotal: ${money(total)}\nAverage: ${money(total / run.size)}\nNot a guaranteed resale price."
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text(summary)
