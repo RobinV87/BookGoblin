@@ -108,6 +108,7 @@ import java.time.YearMonth
     var discovery by remember(existing?.id) { mutableStateOf(existing == null && suggestion == null) }
     var isbnBusy by remember { mutableStateOf(false) }
     var isbnNotice by remember { mutableStateOf("") }
+    var proposedIsbn by remember { mutableStateOf<String?>(null) }
     fun findIsbn(raw: String) {
         val code=validIsbn(raw)
         if(isbnBusy)return
@@ -298,7 +299,8 @@ import java.time.YearMonth
 
             }
         }
-        if(gallery) CoverGallery(workKey,title,author,onDismiss={gallery=false},onSelect={cover=it;coverLocked=true;gallery=false})
+        proposedIsbn?.let { code -> AlertDialog(onDismissRequest={proposedIsbn=null},title={Text("Save edition ISBN?")},text={Text("Does $code identify your actual copy, not just its cover?")},confirmButton={TextButton(onClick={isbn=code;proposedIsbn=null;isbnNotice=""}){Text("Save ISBN")}},dismissButton={TextButton(onClick={proposedIsbn=null}){Text("Cover only")}}) }
+        if(gallery) CoverGallery(workKey,title,author,onDismiss={gallery=false},onSelect={url, editionIsbn -> cover=url;coverLocked=true;gallery=false; if (isbn.isBlank() && editionIsbn != null) { isbnNotice="Edition ISBN available: $editionIsbn. Confirm it matches your copy."; proposedIsbn=editionIsbn } })
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         if (error.isNotBlank()) Text(error, color = Color(0xFFFFAA80))
         Button(enabled = detailStatus != "Looking for series information…", onClick = {
@@ -330,7 +332,7 @@ import java.time.YearMonth
     }
 }
 
-@Composable internal fun CoverGallery(work: String,title: String,author: String,onDismiss: ()->Unit,onSelect: (String)->Unit) {
+@Composable internal fun CoverGallery(work: String,title: String,author: String,onDismiss: ()->Unit,onSelect: (String, String?)->Unit) {
     var covers by remember { mutableStateOf<List<EditionCover>>(emptyList()) }
     var offset by remember { mutableStateOf<Int?>(0) }
     var busy by remember { mutableStateOf(false) }
@@ -350,11 +352,11 @@ import java.time.YearMonth
             finally{busy=false}
         }
     }
-    fun select(url:String) {
+    fun select(url:String, editionIsbn:String? = null) {
         if(busy)return
         busy=true;message="Saving cover…"
         scope.launch {
-            try { val saved=withContext(Dispatchers.IO){CoverStorage.download(context,url)};if(saved!=null)onSelect(saved) else message="Cover unavailable. Try another image." }
+            try { val saved=withContext(Dispatchers.IO){CoverStorage.download(context,url)};if(saved!=null)onSelect(saved, editionIsbn?.let(::validIsbn)) else message="Cover unavailable. Try another image." }
             finally{busy=false}
         }
     }
@@ -365,11 +367,11 @@ import java.time.YearMonth
             OutlinedTextField(isbn,{isbn=it;candidate=null},label={Text("ISBN-10 or ISBN-13")},singleLine=true)
             val clean=isbn.replace("-","").replace(" ","").uppercase()
             TextButton(enabled=!busy && clean.matches(Regex("([0-9]{9}[0-9X]|[0-9]{13})")),onClick={candidate="https://covers.openlibrary.org/b/isbn/$clean-M.jpg?default=false"}){Text("Find ISBN cover")}
-            if(candidate!=null) Row(verticalAlignment=Alignment.CenterVertically){AsyncImage(model=candidate,contentDescription="ISBN cover",modifier=Modifier.width(65.dp).height(90.dp));TextButton(enabled=!busy,onClick={candidate?.let{select(it)}}){Text("Use ISBN cover")}}
+            if(candidate!=null) Row(verticalAlignment=Alignment.CenterVertically){AsyncImage(model=candidate,contentDescription="ISBN cover",modifier=Modifier.width(65.dp).height(90.dp));TextButton(enabled=!busy,onClick={candidate?.let{select(it, clean)}}){Text("Use ISBN cover")}}
             if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             if(message.isNotBlank()) Text(message,color=Muted)
             LazyVerticalGrid(columns=GridCells.Fixed(2),modifier=Modifier.weight(1f).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                items(covers,key={it.id}){entry->Column(Modifier.clickable(enabled=!busy){select(entry.image)}){
+                items(covers,key={it.id}){entry->Column(Modifier.clickable(enabled=!busy){select(entry.image, entry.isbn)}){
                     AsyncImage(model=entry.thumbnail,contentDescription="Edition cover",modifier=Modifier.fillMaxWidth().height(135.dp),contentScale=ContentScale.Fit)
                     Text(entry.publisher.ifBlank{"Unknown publisher"},fontSize=12.sp,maxLines=2)
                     Text(listOf(entry.date,entry.language,entry.isbn).filter{it.isNotBlank()}.joinToString(" · "),fontSize=10.sp,color=Muted)

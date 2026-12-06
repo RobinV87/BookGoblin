@@ -100,7 +100,9 @@ internal object LibraryCsv {
                 notes = notes, rating = rating?.takeIf { it > 0 }?.roundToInt()?.coerceIn(1,5) ?: 0,
                 lists = get("tags", "bookshelves"), year = get("original publication year", "year published").toIntOrNull()?.coerceIn(0,9999) ?: 0,
                 ownedFormats = if (owned && ownedFormat.isNotBlank()) setOf(ownedFormat) else emptySet(),
-                isbn = listOf("isbn13", "isbn/uid", "isbn").firstNotNullOfOrNull { isbn(get(it)) }.orEmpty())
+                language = get("language", "language code").let { raw -> when (key(raw)) { "english", "en", "eng" -> "eng"; "dutch", "nederlands", "nl", "dut", "nld" -> "dut"; else -> raw } },
+                publisher = get("publisher"), editionKey = get("edition key"),
+                isbn = listOf("isbn13", "isbn-13", "isbn/uid", "isbn", "isbn10", "isbn-10").firstNotNullOfOrNull { isbn(get(it)) }.orEmpty())
             if (b.isbn.isNotEmpty() && b.isbn in seenIsbn || work(b) in seenWork) duplicates++
             else { books.add(b); remember(b) }
         }

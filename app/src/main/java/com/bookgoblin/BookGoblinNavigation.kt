@@ -273,6 +273,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                     }
                 }
                 "Options" -> OptionsScreen(backupWarning, updateState.available) { artworkReturn = "Options"; screen = it }
+                "OptionsMetadata" -> OptionsPage(onBack = { screen = "Options" }) { MetadataRepairPanel(books) { id, result -> val next = books.map { if (it.id == id) applyMetadata(it, result) else it }; persist(next); books = next } }
                 "OptionsArtwork" -> OptionsPage(onBack = { screen = artworkReturn }) { ArtworkPanel(books + wishlist) }
                 "OptionsBackup" -> OptionsPage(onBack = { screen = "Options" }) {
                     if (backupWarning.isNotBlank()) Text("Automatic backup: " + backupWarning, color = MaterialTheme.colorScheme.error)

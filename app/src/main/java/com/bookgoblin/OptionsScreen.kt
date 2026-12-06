@@ -33,6 +33,8 @@ internal fun OptionsScreen(backupWarning: String, available: PublicBuild?, onOpe
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 OptionRow(Icons.Default.MenuBook, "Artwork manager", "Scan and repair missing covers") { onOpen("OptionsArtwork") }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                OptionRow(Icons.Default.MenuBook, "Library maintenance", "Find missing ISBNs and authors") { onOpen("OptionsMetadata") }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 OptionRow(Icons.Default.LibraryAdd, "Import library", "Goodreads and StoryGraph CSV") { onOpen("OptionsImport") }
             }
         }

@@ -212,3 +212,12 @@ private fun searchGoogleBooks(query: String, mode: SearchMode, language: String)
         BookResult(title, author, Regex("[0-9]{4}").find(v.optString("publishedDate"))?.value?.toIntOrNull(), v.optInt("pageCount").takeIf { it > 0 }, isbn.takeIf { it.isNotBlank() }?.let { "https://covers.openlibrary.org/b/isbn/$it-M.jpg?default=false" }, "", null, publisher = v.optString("publisher"), isbn = isbn)
     }
 }
+
+internal fun metadataCandidates(book: Book): List<BookResult> {
+    validIsbn(book.isbn)?.let { return listOfNotNull(lookupIsbn(it)) }
+    val query = book.title + " " + book.author
+    val matches = searchGoogleBooks(query.trim(), SearchMode.All, book.language)
+    return matches.filter { normalized(it.title) == normalized(book.title) &&
+        (book.author.isBlank() || normalized(it.author) == normalized(book.author)) &&
+        validIsbn(it.isbn) != null }.distinctBy { HoardPriceLookup.isbn(it.isbn) }.take(12)
+}
