@@ -51,7 +51,9 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
     val scope = rememberCoroutineScope()
     var contact by remember { mutableStateOf("") }
     var contactDialog by remember { mutableStateOf(false) }
-    var physicalMode by remember { mutableStateOf(false) }
+    val prefs = remember { context.getSharedPreferences("hoard_auto_settings", android.content.Context.MODE_PRIVATE) }
+    var autoPrices by remember { mutableStateOf(prefs.getBoolean("auto_prices", false)) }
+    var approvedContact by remember { mutableStateOf("") }
     fun eligible(book: Book) = HoardPriceLookup.eligible(book) || PhysicalHoardPricing.eligible(book)
     fun quoteKey(book: Book) = book.id + ":" + book.isbn + ":" + book.ownedFormats.sorted().joinToString(",")
     var busy by remember { mutableStateOf(false) }
@@ -76,6 +78,40 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
     var wholeLibrary by remember { mutableStateOf(false) }
     val visible = remember(books, query, format) { books.filter { hoardMatches(it, query, format) } }
     val priced = remember(books, selected, quotes) { books.filter { it.id in selected }.map { book -> if (book.appraisalCents < 0 && eligible(book)) book.copy(appraisalCents = quotes[quoteKey(book)] ?: -1) else book }.filter { it.appraisalCents in 0..100_000_000L } }
+    fun checkPrices() {
+        if (busy || snapshot != null) return
+        val email = approvedContact
+        val targets = books.filter { it.appraisalCents < 0 && (HoardPriceLookup.eligible(it) ||
+            (PhysicalHoardPricing.eligible(it) && email.isNotBlank())) }
+        if (targets.isEmpty()) { lookupMessage = "No eligible books to check"; return }
+        busy = true
+        lookupJob = scope.launch {
+            var found = 0
+            var failures = 0
+            try {
+                targets.forEachIndexed { index, book ->
+                    lookupMessage = "Checking ${index + 1} of ${targets.size} ISBNs"
+                    val physical = PhysicalHoardPricing.eligible(book)
+                    try {
+                        val quote = if (physical) PhysicalHoardPricing.lookup(context, book, email) else HoardPriceLookup.lookup(context, book)
+                        val key = quoteKey(book)
+                        quotes = if (quote != null) { found++; quotes + (key to quote) } else quotes - key
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        failures++
+                        if (failures >= 5) { lookupMessage = "Paused after 5 service errors; $found prices found"; return@launch }
+                    }
+                    delay(if (physical) 1100L else 350L)
+                }
+                lookupMessage = "$found prices found · $failures service errors"
+            } catch (e: CancellationException) {
+                lookupMessage = "Price check cancelled"
+                throw e
+            } finally { busy = false }
+        }
+    }
+    LaunchedEffect(autoPrices, approvedContact) {
+        if (autoPrices) checkPrices()
+    }
     val run = snapshot
     val prefix = remember(run) { hoardPrefix(run.orEmpty()) }
     LaunchedEffect(receipt, run) {
@@ -142,35 +178,22 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
                 Checkbox(checked = reduced, onCheckedChange = { reduced = it })
                 Text("Skip motion")
             }
-            if (!busy) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { physicalMode = false }) { Text(if (!physicalMode) "✓ Ebooks" else "Ebooks") }
-                    TextButton(onClick = { physicalMode = true; if (contact.isBlank()) contactDialog = true }) { Text(if (physicalMode) "✓ Physical" else "Physical") }
-                    if (physicalMode) TextButton(onClick = { contactDialog = true }) { Text("Contact") }
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = autoPrices, onCheckedChange = {
+                    autoPrices = it
+                    prefs.edit().putBoolean("auto_prices", it).apply()
+                    if (!it) lookupJob?.cancel()
+                })
+                Text("Auto-check prices")
+                TextButton(onClick = { contactDialog = true }) { Text("Physical setup") }
             }
             if (busy) {
                 TextButton(onClick = { lookupJob?.cancel() }) { Text("Cancel lookup") }
             } else {
-                TextButton(enabled = books.any { it.id in selected && it.appraisalCents < 0 && (if (physicalMode) PhysicalHoardPricing.eligible(it) else HoardPriceLookup.eligible(it)) }, onClick = {
-                    if (physicalMode && !android.util.Patterns.EMAIL_ADDRESS.matcher(contact).matches()) { contactDialog = true; return@TextButton }
-                    val targets = books.filter { it.id in selected && it.appraisalCents < 0 && (if (physicalMode) PhysicalHoardPricing.eligible(it) else HoardPriceLookup.eligible(it)) }.sortedBy { quotes.containsKey(quoteKey(it)) }.take(50)
-                    busy = true
-                    lookupJob = scope.launch {
-                        var found = 0
-                        var failures = 0
-                        try {
-                            targets.forEachIndexed { index, book ->
-                                lookupMessage = "Checking ${index + 1} of ${targets.size} ISBNs"
-                                val quote = try { if (physicalMode) PhysicalHoardPricing.lookup(context, book, contact) else HoardPriceLookup.lookup(context, book) } catch (e: CancellationException) { throw e } catch (e: Exception) { failures++; null }
-                                val key = quoteKey(book)
-                                quotes = if (quote != null) { found++; quotes + (key to quote) } else quotes - key
-                                delay(if (physicalMode) 1100L else 350L)
-                            }
-                            lookupMessage = "$found prices found · $failures service errors · up to 50 per lookup"
-                        } finally { busy = false }
-                    }
-                }) { Text(if (physicalMode) "Find publisher prices (NL)" else "Find ebook prices (NL)") }
+                TextButton(onClick = { checkPrices() }) { Text("Check all prices") }
+            }
+            if (approvedContact.isBlank() && books.any { PhysicalHoardPricing.eligible(it) && it.appraisalCents < 0 }) {
+                Text("Physical prices require contact setup.", style = MaterialTheme.typography.labelSmall)
             }
             if (lookupMessage.isNotBlank()) Text(lookupMessage)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -273,10 +296,10 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
     if (contactDialog) {
         AlertDialog(onDismissRequest = { contactDialog = false }, title = { Text("Physical price lookup") }, text = {
             Column {
-                Text("EasyCB requires a valid contact email for automated requests. Your email and ISBN are sent to easycbapi.nl only when you request physical prices. Publisher prices may be outdated. Email is kept in memory for this screen only.")
+                Text("EasyCB requires a valid contact email for automated requests. Your email and ISBN are sent to easycbapi.nl only when you request physical prices. Publisher prices may be outdated. Email is kept in memory for this screen only. Confirming allows automatic physical lookups while this screen is open if auto-check is enabled.")
                 OutlinedTextField(value = contact, onValueChange = { contact = it }, label = { Text("Contact email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
             }
-        }, confirmButton = { TextButton(enabled = android.util.Patterns.EMAIL_ADDRESS.matcher(contact).matches(), onClick = { contactDialog = false }) { Text("Confirm") } }, dismissButton = { TextButton(onClick = { contactDialog = false }) { Text("Cancel") } })
+        }, confirmButton = { TextButton(enabled = android.util.Patterns.EMAIL_ADDRESS.matcher(contact).matches(), onClick = { approvedContact = contact.trim(); contactDialog = false }) { Text("Confirm") } }, dismissButton = { TextButton(onClick = { contactDialog = false }) { Text("Cancel") } })
     }
     editing?.let { book ->
         AlertDialog(onDismissRequest = { editing = null }, title = { Text(book.title) }, text = {
