@@ -49,6 +49,11 @@ private fun money(cents: Long): String =
 internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (String, Long) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var contact by remember { mutableStateOf("") }
+    var contactDialog by remember { mutableStateOf(false) }
+    var physicalMode by remember { mutableStateOf(false) }
+    fun eligible(book: Book) = HoardPriceLookup.eligible(book) || PhysicalHoardPricing.eligible(book)
+    fun quoteKey(book: Book) = book.id + ":" + book.isbn + ":" + book.ownedFormats.sorted().joinToString(",")
     var busy by remember { mutableStateOf(false) }
     var lookupMessage by remember { mutableStateOf("") }
     var quotes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
@@ -62,7 +67,7 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
     var count by remember { mutableIntStateOf(0) }
     var receipt by remember { mutableStateOf(false) }
     var selectedCount by remember { mutableIntStateOf(0) }
-    val priced = books.filter { it.id in selected }.map { book -> if (book.appraisalCents < 0 && HoardPriceLookup.eligible(book)) book.copy(appraisalCents = quotes[book.id + ":" + book.isbn] ?: -1) else book }.filter { it.appraisalCents in 0..100_000_000L }
+    val priced = books.filter { it.id in selected }.map { book -> if (book.appraisalCents < 0 && eligible(book)) book.copy(appraisalCents = quotes[quoteKey(book)] ?: -1) else book }.filter { it.appraisalCents in 0..100_000_000L }
     val run = snapshot
     var replay by remember { mutableIntStateOf(0) }
     var exportMessage by remember { mutableStateOf("") }
@@ -71,7 +76,7 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
         "${run.size} of $selectedCount selected books priced",
         "Total: " + money(run.sumOf { it.appraisalCents }),
         "Average: " + money(run.sumOf { it.appraisalCents } / run.size),
-        "Manual estimates / NL ebook list prices",
+        "Manual / ebook / publisher list estimates",
         "Not a guaranteed resale price."
     )
     var pendingExport by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -108,7 +113,7 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
         TextButton(onClick = { if (snapshot != null) { snapshot = null; receipt = false } else onBack() }) { Text("← Back") }
         Text("Hoard Value", style = MaterialTheme.typography.headlineMedium)
         if (run == null) {
-            Text("Manual estimates and NL ebook retail list prices · EUR. Physical books require manual pricing.")
+            Text("EUR estimates: manual, ebook retail or physical publisher list price. Not resale value.")
             Text("${priced.size} of ${books.count { it.id in selected }} selected books priced")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { selected = books.map { it.id }.toSet() }) { Text("Select all") }
@@ -116,27 +121,35 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
                 Checkbox(checked = reduced, onCheckedChange = { reduced = it })
                 Text("Skip motion")
             }
+            if (!busy) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { physicalMode = false }) { Text(if (!physicalMode) "✓ Ebooks" else "Ebooks") }
+                    TextButton(onClick = { physicalMode = true; if (contact.isBlank()) contactDialog = true }) { Text(if (physicalMode) "✓ Physical" else "Physical") }
+                    if (physicalMode) TextButton(onClick = { contactDialog = true }) { Text("Contact") }
+                }
+            }
             if (busy) {
                 TextButton(onClick = { lookupJob?.cancel() }) { Text("Cancel lookup") }
             } else {
-                TextButton(enabled = books.any { it.id in selected && it.appraisalCents < 0 && HoardPriceLookup.eligible(it) }, onClick = {
-                    val targets = books.filter { it.id in selected && it.appraisalCents < 0 && HoardPriceLookup.eligible(it) }.take(50)
+                TextButton(enabled = books.any { it.id in selected && it.appraisalCents < 0 && (if (physicalMode) PhysicalHoardPricing.eligible(it) else HoardPriceLookup.eligible(it)) }, onClick = {
+                    if (physicalMode && !android.util.Patterns.EMAIL_ADDRESS.matcher(contact).matches()) { contactDialog = true; return@TextButton }
+                    val targets = books.filter { it.id in selected && it.appraisalCents < 0 && (if (physicalMode) PhysicalHoardPricing.eligible(it) else HoardPriceLookup.eligible(it)) }.sortedBy { quotes.containsKey(quoteKey(it)) }.take(50)
                     busy = true
                     lookupJob = scope.launch {
                         var found = 0
                         var failures = 0
                         try {
                             targets.forEachIndexed { index, book ->
-                                lookupMessage = "Checking ${index + 1} of ${targets.size} ebook ISBNs"
-                                val quote = try { HoardPriceLookup.lookup(context, book) } catch (e: CancellationException) { throw e } catch (e: Exception) { failures++; null }
-                                val key = book.id + ":" + book.isbn
+                                lookupMessage = "Checking ${index + 1} of ${targets.size} ISBNs"
+                                val quote = try { if (physicalMode) PhysicalHoardPricing.lookup(context, book, contact) else HoardPriceLookup.lookup(context, book) } catch (e: CancellationException) { throw e } catch (e: Exception) { failures++; null }
+                                val key = quoteKey(book)
                                 quotes = if (quote != null) { found++; quotes + (key to quote) } else quotes - key
-                                delay(350)
+                                delay(if (physicalMode) 1100L else 350L)
                             }
                             lookupMessage = "$found prices found · $failures service errors · up to 50 per lookup"
                         } finally { busy = false }
                     }
-                }) { Text("Find ebook prices (NL)") }
+                }) { Text(if (physicalMode) "Find publisher prices (NL)" else "Find ebook prices (NL)") }
             }
             if (lookupMessage.isNotBlank()) Text(lookupMessage)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -146,7 +159,7 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
                         Cover(book, Modifier.width(40.dp).height(60.dp))
                         Text(book.title, Modifier.weight(1f).padding(8.dp))
                         TextButton(onClick = { editing = book; input = if (book.appraisalCents >= 0) BigDecimal.valueOf(book.appraisalCents, 2).toPlainString() else ""; error = false }) {
-                            Text(if (book.appraisalCents >= 0) money(book.appraisalCents) + " · manual" else if (HoardPriceLookup.eligible(book) && quotes.containsKey(book.id + ":" + book.isbn)) money(quotes.getValue(book.id + ":" + book.isbn)) + " · retail" else "Set price")
+                            Text(if (book.appraisalCents >= 0) money(book.appraisalCents) + " · manual" else if (eligible(book) && quotes.containsKey(quoteKey(book))) money(quotes.getValue(quoteKey(book))) + (if (PhysicalHoardPricing.eligible(book)) " · publisher" else " · retail") else "Set price")
                         }
                     }
                 }
@@ -200,6 +213,14 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
                 }
             }
         }
+    }
+    if (contactDialog) {
+        AlertDialog(onDismissRequest = { contactDialog = false }, title = { Text("Physical price lookup") }, text = {
+            Column {
+                Text("EasyCB requires a valid contact email for automated requests. Your email and ISBN are sent to easycbapi.nl only when you request physical prices. Publisher prices may be outdated. Email is kept in memory for this screen only.")
+                OutlinedTextField(value = contact, onValueChange = { contact = it }, label = { Text("Contact email") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+            }
+        }, confirmButton = { TextButton(enabled = android.util.Patterns.EMAIL_ADDRESS.matcher(contact).matches(), onClick = { contactDialog = false }) { Text("Confirm") } }, dismissButton = { TextButton(onClick = { contactDialog = false }) { Text("Cancel") } })
     }
     editing?.let { book ->
         AlertDialog(onDismissRequest = { editing = null }, title = { Text(book.title) }, text = {
