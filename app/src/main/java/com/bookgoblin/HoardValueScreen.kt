@@ -62,23 +62,39 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
     var editing by remember { mutableStateOf<Book?>(null) }
     var input by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
-    var reduced by remember { mutableStateOf(false) }
+    var reduced by remember { mutableStateOf(!android.animation.ValueAnimator.areAnimatorsEnabled()) }
     var snapshot by remember { mutableStateOf<List<Book>?>(null) }
     var count by remember { mutableIntStateOf(0) }
     var receipt by remember { mutableStateOf(false) }
     var selectedCount by remember { mutableIntStateOf(0) }
-    val priced = books.filter { it.id in selected }.map { book -> if (book.appraisalCents < 0 && eligible(book)) book.copy(appraisalCents = quotes[quoteKey(book)] ?: -1) else book }.filter { it.appraisalCents in 0..100_000_000L }
+    var query by remember { mutableStateOf("") }
+    var format by remember { mutableStateOf("All") }
+    var filtersOpen by remember { mutableStateOf(false) }
+    var historyOpen by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf(HoardHistory.read(context)) }
+    var recorded by remember { mutableStateOf(false) }
+    var wholeLibrary by remember { mutableStateOf(false) }
+    val visible = remember(books, query, format) { books.filter { hoardMatches(it, query, format) } }
+    val priced = remember(books, selected, quotes) { books.filter { it.id in selected }.map { book -> if (book.appraisalCents < 0 && eligible(book)) book.copy(appraisalCents = quotes[quoteKey(book)] ?: -1) else book }.filter { it.appraisalCents in 0..100_000_000L } }
     val run = snapshot
+    val prefix = remember(run) { hoardPrefix(run.orEmpty()) }
+    LaunchedEffect(receipt, run) {
+        if (receipt && run != null && !recorded) {
+            HoardHistory.record(context, prefix.last(), run.size, selectedCount, wholeLibrary)
+            history = HoardHistory.read(context)
+            recorded = true
+        }
+    }
     var replay by remember { mutableIntStateOf(0) }
     var exportMessage by remember { mutableStateOf("") }
-    val lines = if (run == null) emptyList() else listOf(
+    val lines = remember(run, selectedCount) { if (run == null) emptyList() else listOf(
         java.time.LocalDate.now().toString(),
         "${run.size} of $selectedCount selected books priced",
-        "Total: " + money(run.sumOf { it.appraisalCents }),
+        "Total: " + money(prefix.last()),
         "Average: " + money(run.sumOf { it.appraisalCents } / run.size),
         "Manual / ebook / publisher list estimates",
         "Not a guaranteed resale price."
-    )
+    ) }
     var pendingExport by remember { mutableStateOf<List<String>>(emptyList()) }
     val saveReceipt = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         if (uri != null) {
@@ -115,8 +131,13 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
         if (run == null) {
             Text("EUR estimates: manual, ebook retail or physical publisher list price. Not resale value.")
             Text("${priced.size} of ${books.count { it.id in selected }} selected books priced")
+            Row {
+                TextButton(onClick = { filtersOpen = true }) { Text("Filters ($format)") }
+                TextButton(onClick = { historyOpen = true }) { Text("History") }
+            }
+            Text("${visible.size} visible · ${books.count { it.id in selected } - priced.size} selected unpriced")
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { selected = books.map { it.id }.toSet() }) { Text("Select all") }
+                TextButton(onClick = { selected = visible.map { it.id }.toSet() }) { Text("Select visible") }
                 TextButton(onClick = { selected = emptySet() }) { Text("Clear") }
                 Checkbox(checked = reduced, onCheckedChange = { reduced = it })
                 Text("Skip motion")
@@ -153,20 +174,26 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
             }
             if (lookupMessage.isNotBlank()) Text(lookupMessage)
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(books, key = { it.id }) { book ->
+                items(visible, key = { it.id }) { book ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = book.id in selected, onCheckedChange = { selected = if (it) selected + book.id else selected - book.id })
                         Cover(book, Modifier.width(40.dp).height(60.dp))
-                        Text(book.title, Modifier.weight(1f).padding(8.dp))
+                        Column(Modifier.weight(1f).padding(8.dp)) {
+                            Text(book.title)
+                            if (book.appraisalCents < 0 && !quotes.containsKey(quoteKey(book))) Text(
+                                if (HoardPriceLookup.isbn(book.isbn) == null) "Missing or invalid ISBN" else if (!eligible(book)) "Manual price needed for format" else "No quote loaded",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                         TextButton(onClick = { editing = book; input = if (book.appraisalCents >= 0) BigDecimal.valueOf(book.appraisalCents, 2).toPlainString() else ""; error = false }) {
                             Text(if (book.appraisalCents >= 0) money(book.appraisalCents) + " · manual" else if (eligible(book) && quotes.containsKey(quoteKey(book))) money(quotes.getValue(quoteKey(book))) + (if (PhysicalHoardPricing.eligible(book)) " · publisher" else " · retail") else "Set price")
                         }
                     }
                 }
             }
-            Button(enabled = priced.isNotEmpty() && !busy, onClick = { selectedCount = books.count { it.id in selected }; count = 0; receipt = false; snapshot = priced.toList() }, modifier = Modifier.fillMaxWidth()) { Text("Appraise ${priced.size} books") }
+            Button(enabled = priced.isNotEmpty() && !busy, onClick = { selectedCount = books.count { it.id in selected }; wholeLibrary = selectedCount == books.size; recorded = false; count = 0; receipt = false; snapshot = priced.toList() }, modifier = Modifier.fillMaxWidth()) { Text("Appraise ${priced.size} books") }
         } else {
-            val total = run.take(count).sumOf { it.appraisalCents }
+            val total = prefix[count.coerceIn(0, run.size)]
             val rolling by animateFloatAsState(targetValue = total.toFloat(), animationSpec = tween(if (reduced || receipt) 0 else 180), label = "hoard counter")
             val displayTotal = if (receipt || count == run.size || reduced) total else rolling.toLong().coerceIn(0L, total)
 
@@ -187,7 +214,8 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
                 }
             }
             LazyVerticalGrid(columns = GridCells.Adaptive(38.dp), modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                items(run.take(count), key = { it.id }) { book ->
+                items(count = count.coerceIn(0, run.size), key = { run[it].id }) { index ->
+                    val book = run[index]
                     val reveal = remember { Animatable(if (reduced || receipt) 1f else 0f) }
                     LaunchedEffect(Unit) { reveal.animateTo(1f, tween(if (reduced || receipt) 0 else 180)) }
                     Cover(book, Modifier.fillMaxWidth().aspectRatio(.68f).graphicsLayer {
@@ -213,6 +241,34 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
                 }
             }
         }
+    }
+    if (filtersOpen) {
+        AlertDialog(onDismissRequest = { filtersOpen = false }, title = { Text("Collection filters") }, text = {
+            Column {
+                OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("Title, author, series or genre") }, singleLine = true)
+                Row {
+                    listOf("All", "Physical", "Digital").forEach { option ->
+                        TextButton(onClick = { format = option }) { Text(if (format == option) "✓ $option" else option) }
+                    }
+                }
+                Text("Filters change visible books only. Use Select visible to replace your appraisal selection.")
+            }
+        }, confirmButton = { TextButton(onClick = { filtersOpen = false }) { Text("Done") } })
+    }
+    if (historyOpen) {
+        AlertDialog(onDismissRequest = { historyOpen = false }, title = { Text("Valuation history") }, text = {
+            LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                if (history.isEmpty()) item { Text("Complete an appraisal to record a snapshot.") }
+                items(history) { entry ->
+                    Column(Modifier.padding(vertical = 8.dp)) {
+                        Text(money(entry.optLong("total")), style = MaterialTheme.typography.titleMedium)
+                        Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.optLong("time"))))
+                        Text("${entry.optInt("priced")}/${entry.optInt("selected")} priced · " + if (entry.optBoolean("wholeLibrary")) "Whole library" else "Selection")
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }, confirmButton = { TextButton(onClick = { historyOpen = false }) { Text("Close") } })
     }
     if (contactDialog) {
         AlertDialog(onDismissRequest = { contactDialog = false }, title = { Text("Physical price lookup") }, text = {
