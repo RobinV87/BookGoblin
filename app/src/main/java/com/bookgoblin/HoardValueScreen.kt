@@ -1,6 +1,18 @@
 package com.bookgoblin
 
-import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -52,17 +64,43 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
     var selectedCount by remember { mutableIntStateOf(0) }
     val priced = books.filter { it.id in selected }.map { book -> if (book.appraisalCents < 0 && HoardPriceLookup.eligible(book)) book.copy(appraisalCents = quotes[book.id + ":" + book.isbn] ?: -1) else book }.filter { it.appraisalCents in 0..100_000_000L }
     val run = snapshot
-    LaunchedEffect(run, reduced) {
+    var replay by remember { mutableIntStateOf(0) }
+    var exportMessage by remember { mutableStateOf("") }
+    val lines = if (run == null) emptyList() else listOf(
+        java.time.LocalDate.now().toString(),
+        "${run.size} of $selectedCount selected books priced",
+        "Total: " + money(run.sumOf { it.appraisalCents }),
+        "Average: " + money(run.sumOf { it.appraisalCents } / run.size),
+        "Manual estimates / NL ebook list prices",
+        "Not a guaranteed resale price."
+    )
+    var pendingExport by remember { mutableStateOf<List<String>>(emptyList()) }
+    val saveReceipt = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
+        if (uri != null) {
+            val export = pendingExport.toList()
+            scope.launch {
+                exportMessage = try {
+                    withContext(Dispatchers.IO) {
+                        requireNotNull(context.contentResolver.openOutputStream(uri)).use { writeHoardReceipt(export, it) }
+                    }
+                    "Receipt saved"
+                } catch (e: CancellationException) { throw e } catch (e: Exception) { "Could not save receipt" }
+            }
+        }
+    }
+    BackHandler(enabled = run != null) { snapshot = null; receipt = false }
+
+    LaunchedEffect(run, reduced, replay) {
         if (run != null) {
             if (reduced) count = run.size
             val start = android.os.SystemClock.elapsedRealtime()
             while (count < run.size) {
                 val elapsed = android.os.SystemClock.elapsedRealtime() - start
                 if (elapsed >= 8000) { count = run.size; break }
-                delay((650L - count * 55L).coerceAtLeast(35L))
+                delay((850L * kotlin.math.exp(-count / 5.0)).toLong().coerceAtLeast(28L))
                 count = (count + if (count < 8) 1 else (run.size / 100).coerceAtLeast(1)).coerceAtMost(run.size)
             }
-            if (!reduced) delay(600)
+            if (!reduced && !receipt) delay(1000)
             receipt = true
         }
     }
@@ -116,28 +154,49 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
             Button(enabled = priced.isNotEmpty() && !busy, onClick = { selectedCount = books.count { it.id in selected }; count = 0; receipt = false; snapshot = priced.toList() }, modifier = Modifier.fillMaxWidth()) { Text("Appraise ${priced.size} books") }
         } else {
             val total = run.take(count).sumOf { it.appraisalCents }
-            Text(money(total), style = MaterialTheme.typography.headlineLarge, color = Orange)
+            val rolling by animateFloatAsState(targetValue = total.toFloat(), animationSpec = tween(if (reduced || receipt) 0 else 180), label = "hoard counter")
+            val displayTotal = if (receipt || count == run.size || reduced) total else rolling.toLong().coerceIn(0L, total)
+
+            Text(money(displayTotal), style = MaterialTheme.typography.headlineLarge, color = Orange)
             Text("$count of ${run.size} priced books")
             if (count < run.size) {
                 TextButton(onClick = { count = run.size; receipt = true }) { Text("Skip animation") }
                 run.getOrNull(count)?.let { book ->
-                    Cover(book, Modifier.align(Alignment.CenterHorizontally).width(90.dp).height(132.dp))
-                    Text(book.title + " · + " + money(book.appraisalCents))
+                    AnimatedContent(targetState = book, modifier = Modifier.align(Alignment.CenterHorizontally), transitionSpec = {
+                        (slideInVertically(tween(160)) { -it / 2 } + fadeIn(tween(160))) togetherWith
+                            (slideOutVertically(tween(120)) { it / 2 } + fadeOut(tween(120)))
+                    }, label = "cover reveal") { current ->
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Cover(current, Modifier.width(90.dp).height(132.dp))
+                            Text(current.title + " · + " + money(current.appraisalCents), maxLines = 1)
+                        }
+                    }
                 }
             }
             LazyVerticalGrid(columns = GridCells.Adaptive(38.dp), modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                items(run.take(count), key = { it.id }) { book -> Cover(book, Modifier.fillMaxWidth().aspectRatio(.68f)) }
+                items(run.take(count), key = { it.id }) { book ->
+                    val reveal = remember { Animatable(if (reduced || receipt) 1f else 0f) }
+                    LaunchedEffect(Unit) { reveal.animateTo(1f, tween(if (reduced || receipt) 0 else 180)) }
+                    Cover(book, Modifier.fillMaxWidth().aspectRatio(.68f).graphicsLayer {
+                        alpha = reveal.value
+                        scaleX = .7f + .3f * reveal.value
+                        scaleY = .7f + .3f * reveal.value
+                    })
+                }
             }
-            if (receipt) {
-                val summary = "BOOKGOBLIN • HOARD RECEIPT\nManual estimates / NL ebook retail list prices\n${java.time.LocalDate.now()}\n${run.size} of $selectedCount selected books priced\nTotal: ${money(total)}\nAverage: ${money(total / run.size)}\nNot a guaranteed resale price."
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(summary)
-                        Button(onClick = {
-                            val intent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, summary) }
-                            context.startActivity(Intent.createChooser(intent, "Share hoard receipt"))
-                        }) { Text("Share receipt") }
+            AnimatedVisibility(visible = receipt, enter = expandVertically(tween(if (reduced) 0 else 850)) + fadeIn(tween(if (reduced) 0 else 400))) {
+                Column(Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()).background(Color(0xfff5e9d2)).padding(14.dp)) {
+                    Text("BOOKGOBLIN · HOARD RECEIPT", color = Color(0xff31251c), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleMedium)
+                    HorizontalDivider(color = Color(0xff8a7159))
+                    lines.forEach { Text(it, color = Color(0xff31251c), fontFamily = FontFamily.Monospace) }
+                    Row {
+                        TextButton(onClick = {
+                            exportMessage = try { shareHoardReceipt(context, lines); "" } catch (e: Exception) { "Could not share receipt" }
+                        }) { Text("Share PNG", color = Color(0xff713b13)) }
+                        TextButton(onClick = { pendingExport = lines.toList(); saveReceipt.launch("BookGoblin-hoard.png") }) { Text("Save PNG", color = Color(0xff713b13)) }
+                        TextButton(onClick = { count = 0; receipt = false; replay++ }) { Text("Replay", color = Color(0xff713b13)) }
                     }
+                    if (exportMessage.isNotBlank()) Text(exportMessage, color = Color(0xff31251c))
                 }
             }
         }
