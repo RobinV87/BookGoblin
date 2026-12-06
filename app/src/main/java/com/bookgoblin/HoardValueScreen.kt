@@ -133,7 +133,7 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
             } else {
                 TextButton(enabled = books.any { it.id in selected && it.appraisalCents < 0 && (if (physicalMode) PhysicalHoardPricing.eligible(it) else HoardPriceLookup.eligible(it)) }, onClick = {
                     if (physicalMode && !android.util.Patterns.EMAIL_ADDRESS.matcher(contact).matches()) { contactDialog = true; return@TextButton }
-                    val targets = books.filter { it.id in selected && it.appraisalCents < 0 && (if (physicalMode) PhysicalHoardPricing.eligible(it) else HoardPriceLookup.eligible(it)) }.take(50)
+                    val targets = books.filter { it.id in selected && it.appraisalCents < 0 && (if (physicalMode) PhysicalHoardPricing.eligible(it) else HoardPriceLookup.eligible(it)) }.sortedBy { quotes.containsKey(quoteKey(it)) }.take(50)
                     busy = true
                     lookupJob = scope.launch {
                         var found = 0
@@ -144,7 +144,7 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
                                 val quote = try { if (physicalMode) PhysicalHoardPricing.lookup(context, book, contact) else HoardPriceLookup.lookup(context, book) } catch (e: CancellationException) { throw e } catch (e: Exception) { failures++; null }
                                 val key = quoteKey(book)
                                 quotes = if (quote != null) { found++; quotes + (key to quote) } else quotes - key
-                                delay(350)
+                                delay(if (physicalMode) 1100L else 350L)
                             }
                             lookupMessage = "$found prices found · $failures service errors · up to 50 per lookup"
                         } finally { busy = false }
@@ -159,7 +159,7 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
                         Cover(book, Modifier.width(40.dp).height(60.dp))
                         Text(book.title, Modifier.weight(1f).padding(8.dp))
                         TextButton(onClick = { editing = book; input = if (book.appraisalCents >= 0) BigDecimal.valueOf(book.appraisalCents, 2).toPlainString() else ""; error = false }) {
-                            Text(if (book.appraisalCents >= 0) money(book.appraisalCents) + " · manual" else if (eligible(book) && quotes.containsKey(quoteKey(book))) money(quotes.getValue(quoteKey(book))) + if (PhysicalHoardPricing.eligible(book)) " · publisher" else " · retail" else "Set price")
+                            Text(if (book.appraisalCents >= 0) money(book.appraisalCents) + " · manual" else if (eligible(book) && quotes.containsKey(quoteKey(book))) money(quotes.getValue(quoteKey(book))) + (if (PhysicalHoardPricing.eligible(book)) " · publisher" else " · retail") else "Set price")
                         }
                     }
                 }
