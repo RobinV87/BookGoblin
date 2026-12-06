@@ -114,7 +114,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
         if(duplicate != null && books.none { it.id == b.id }) { val next=books.map { if(it.id==duplicate.id)it.copy(ownedFormats=it.ownedFormats+b.ownedFormats,isbn=it.isbn.ifBlank{b.isbn}) else it };persist(next);books=next;selected=duplicate.id;screen="Detail";return }
         val previous = books.find { it.id == b.id }
         val delta = if (previous != null && previous.type == b.type) b.progress - previous.progress else 0
-        val preserved = if (previous != null) b.copy(journal = previous.journal) else b
+        val preserved = if (previous != null) b.copy(journal = previous.journal, appraisalCents = previous.appraisalCents) else b
         val updated = if (delta > 0) preserved.copy(history = preserved.history + ReadingEntry(LocalDate.now().toString(), delta, if (b.type == "Audiobook") "minutes" else "pages")) else preserved
         val next = if (previous != null) books.map { if (it.id == b.id) updated else it } else books + updated
         persist(next); books = next; selected = b.id; screen = "Detail"
@@ -158,12 +158,12 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     }
     val showArtworkNotice = missingArtwork.any { it !in dismissedArtwork }
     val book = books.find { it.id == selected }
-    BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection" || screen == "AnalyticsResults") { if (screen == "OptionsArtwork") screen = artworkReturn else if (screen.startsWith("Options")) screen = "Options" else if (screen == "Collection") screen = "Home" else if (screen == "AnalyticsResults") screen = "Stats" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") authorReturn else if (screen == "Edit" && book != null) "Detail" else if (screen == "Detail") detailReturn else "Library" }
+    BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection" || (screen == "AnalyticsResults" || screen == "HoardValue")) { if (screen == "OptionsArtwork") screen = artworkReturn else if (screen.startsWith("Options")) screen = "Options" else if (screen == "Collection") screen = "Home" else if ((screen == "AnalyticsResults" || screen == "HoardValue")) screen = "Stats" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") authorReturn else if (screen == "Edit" && book != null) "Detail" else if (screen == "Detail") detailReturn else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
         if (screen !in listOf("Edit", "Detail", "Journal")) NavigationBar(containerColor = Color(0xFF161616)) {
             listOf("Home", "Library", "Add", "Stats", "Options").forEach { tab ->
                 val icon = when (tab) { "Home" -> Icons.Default.Home; "Library" -> Icons.Default.MenuBook; "Add" -> Icons.Default.AddCircle; "Options" -> Icons.Default.Settings; else -> Icons.Default.BarChart }
-                NavigationBarItem(selected = screen == tab || (tab == "Stats" && screen == "AnalyticsResults") || (tab == "Options" && screen.startsWith("Options")), onClick = { detailReturn = "Library"; if (tab == "Add") { selected = null; screen = "Edit" } else screen = tab }, icon = { if (tab == "Options" && updateState.available != null) UpdateBeacon() else Icon(icon, contentDescription = null) }, label = { Text(tab, color = if (tab == "Options" && updateState.available != null) Orange else Color.Unspecified) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Orange, selectedTextColor = Orange, indicatorColor = Panel))
+                NavigationBarItem(selected = screen == tab || (tab == "Stats" && (screen == "AnalyticsResults" || screen == "HoardValue")) || (tab == "Options" && screen.startsWith("Options")), onClick = { detailReturn = "Library"; if (tab == "Add") { selected = null; screen = "Edit" } else screen = tab }, icon = { if (tab == "Options" && updateState.available != null) UpdateBeacon() else Icon(icon, contentDescription = null) }, label = { Text(tab, color = if (tab == "Options" && updateState.available != null) Orange else Color.Unspecified) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Orange, selectedTextColor = Orange, indicatorColor = Panel))
             }
         }
     }) { padding ->
@@ -254,7 +254,8 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                 }
                 "Stats" -> ReadingAnalytics(books, prefs, wishlist, onExplore = { label, matches ->
                     analyticsTitle = label; analyticsIds = matches.map { it.id }.toSet(); analyticsQuery = ""; analyticsSort = "Title"; screen = "AnalyticsResults"
-                }, onOpen = { detailReturn = "Stats"; selected = it.id; screen = "Detail" }, listState = analyticsScroll)
+                }, onOpen = { detailReturn = "Stats"; selected = it.id; screen = "Detail" }, listState = analyticsScroll, onHoard = { screen = "HoardValue" })
+                "HoardValue" -> HoardValueScreen(books, onBack = { screen = "Stats" }, onPrice = { id, cents -> val next = books.map { if (it.id == id) it.copy(appraisalCents = cents) else it }; persist(next); books = next })
                 "AnalyticsResults" -> {
                     val matching = books.filter { it.id in analyticsIds }
                     val filtered = matching.filter { it.title.contains(analyticsQuery, true) || it.author.contains(analyticsQuery, true) }
