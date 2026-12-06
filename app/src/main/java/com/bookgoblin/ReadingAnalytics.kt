@@ -47,7 +47,7 @@ import java.util.UUID
 import java.time.LocalDate
 import java.time.YearMonth
 
-@Composable internal fun ReadingAnalytics(books: List<Book>, prefs: android.content.SharedPreferences, wishlist: List<Book>, onExplore: (String, List<Book>) -> Unit, onOpen: (Book) -> Unit, listState: androidx.compose.foundation.lazy.LazyListState) {
+@Composable internal fun ReadingAnalytics(books: List<Book>, prefs: android.content.SharedPreferences, wishlist: List<Book>, onExplore: (String, List<Book>) -> Unit, onOpen: (Book) -> Unit, listState: androidx.compose.foundation.lazy.LazyListState, onHoard: () -> Unit = {}) {
     val today = LocalDate.now()
     val entries = remember(books, today) { AnalyticsEngine.entries(books, today) }
     val days = entries.map { it.second }.toSet()
@@ -78,6 +78,7 @@ import java.time.YearMonth
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), state = listState, verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(vertical = 20.dp)) {
         item { Text("READING ANALYTICS", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp); SectionTitle("Your reading stats"); Text("Tap a collection statistic to explore its books.", color = Muted, fontSize = 12.sp); Text("Collection and recorded activity", color = Muted) }
         item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Library", books.size.toString(), Modifier.weight(1f).clickable { onExplore("Library", books) }); AnalyticsTile("Finished", finished.toString(), Modifier.weight(1f).clickable { onExplore("Finished", books.filter { it.status == "Finished" }) }); AnalyticsTile("Reading", books.count { it.status == "Reading" }.toString(), Modifier.weight(1f).clickable { onExplore("Reading", books.filter { it.status == "Reading" }) }) } }
+        item { AnalyticsPanel("Hoard Value") { Text("Optional collection appraisal", color = Muted); TextButton(onClick = onHoard) { Text("Appraise your hoard") } } }
         item { AnalyticsPanel("Wishlist") { Text("${wishlist.size} wanted books", color = Orange); Text(java.text.NumberFormat.getCurrencyInstance(java.util.Locale.GERMANY).format(wishlist.filter { it.priceCents >= 0 }.sumOf { it.priceCents } / 100.0) + " estimated · ${wishlist.count { it.priceCents < 0 }} unpriced", color = Muted) } }
         item { AnalyticsPanel("Collection completion") { Text(if (books.isEmpty()) "0%" else "${finished * 100 / books.size}%", color = Orange, fontSize = 28.sp, fontWeight = FontWeight.Bold); LinearProgressIndicator(progress = { if (books.isEmpty()) 0f else finished.toFloat()/books.size }, modifier = Modifier.fillMaxWidth().height(6.dp), color = Orange, trackColor = Color(0xFF383838)); statuses.forEach { label -> AnalyticsBar(label, books.count { it.status == label }, books.size) { onExplore(label, books.filter { it.status == label }) } } } }
         item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { AnalyticsTile("Pages logged", books.filter { it.type != "Audiobook" }.sumOf { it.progress.toLong() }.toString(), Modifier.weight(1f)); AnalyticsTile("Audio logged", "${books.filter { it.type == "Audiobook" }.sumOf { it.progress.toLong() } / 60}h", Modifier.weight(1f)) } }
