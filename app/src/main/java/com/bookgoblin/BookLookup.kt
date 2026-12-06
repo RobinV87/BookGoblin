@@ -213,11 +213,58 @@ private fun searchGoogleBooks(query: String, mode: SearchMode, language: String)
     }
 }
 
-internal fun metadataCandidates(book: Book): List<BookResult> {
-    validIsbn(book.isbn)?.let { return listOfNotNull(lookupIsbn(it)) }
-    val query = book.title + " " + book.author
-    val matches = searchGoogleBooks(query.trim(), SearchMode.All, book.language)
-    return matches.filter { normalized(it.title) == normalized(book.title) &&
-        (book.author.isBlank() || normalized(it.author) == normalized(book.author)) &&
-        validIsbn(it.isbn) != null }.distinctBy { HoardPriceLookup.isbn(it.isbn) }.take(12)
+internal data class MetadataDebugResult(val candidates: List<BookResult>, val diagnostics: List<String>, val failed: Boolean)
+
+internal fun metadataDebug(book: Book): MetadataDebugResult {
+    val log = mutableListOf<String>()
+    var successful = false
+    fun attempt(provider: String, block: () -> List<BookResult>): List<BookResult> {
+        return try {
+            val result = block()
+            successful = true
+            log.add("$provider: ${result.size} candidates")
+            result
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
+            log.add("$provider: ${e.javaClass.simpleName}: ${e.message.orEmpty().take(240)}")
+            emptyList()
+        }
+    }
+    fun matches(result: BookResult) = normalized(result.title) == normalized(book.title) &&
+        (book.author.isBlank() || normalized(result.author) == normalized(book.author))
+    val known = validIsbn(book.isbn)
+    if (known != null) {
+        val result = attempt("Open Library ISBN") { listOfNotNull(lookupIsbn(known)) }
+        if (result.isNotEmpty()) return MetadataDebugResult(result, log, false)
+    }
+    val open = attempt("Open Library editions") {
+        val url = "https://openlibrary.org/search.json?title=" + URLEncoder.encode(book.title, "UTF-8") +
+            "&author=" + URLEncoder.encode(book.author, "UTF-8") + "&fields=key,title,author_name&limit=10"
+        val works = parseSearchResults(fetchJson(url)).filter(::matches).take(2)
+        log.add("Open Library: ${works.size} matching works")
+        works.flatMap { work ->
+            val key = work.workKey ?: return@flatMap emptyList()
+            val rows = fetchJson("https://openlibrary.org$key/editions.json?limit=100").optJSONArray("entries") ?: return@flatMap emptyList()
+            (0 until rows.length()).mapNotNull { index ->
+                val e = rows.optJSONObject(index) ?: return@mapNotNull null
+                val title = e.optString("title")
+                if (normalized(title) != normalized(book.title)) return@mapNotNull null
+                val lang = e.optJSONArray("languages")?.optJSONObject(0)?.optString("key")?.substringAfterLast('/').orEmpty()
+                if (book.language.isNotBlank() && lang.isNotBlank() && book.language != lang) return@mapNotNull null
+                val isbn = listOf("isbn_13","isbn_10").flatMap { field ->
+                    val a = e.optJSONArray(field)
+                    if (a == null) emptyList() else (0 until a.length()).mapNotNull { validIsbn(a.optString(it)) }
+                }.firstOrNull() ?: return@mapNotNull null
+                if (known != null && HoardPriceLookup.isbn(known) != HoardPriceLookup.isbn(isbn)) return@mapNotNull null
+                work.copy(title=title, isbn=isbn, language=lang, publisher=e.optJSONArray("publishers")?.optString(0).orEmpty(), editionKey=e.optString("key"), year=Regex("[0-9]{4}").find(e.optString("publish_date"))?.value?.toIntOrNull())
+            }
+        }
+    }
+    val google = if (open.isEmpty()) attempt("Google Books") {
+        searchGoogleBooks((book.title + " " + book.author).trim(), SearchMode.All, book.language).filter {
+            matches(it) && validIsbn(it.isbn) != null && (known == null || HoardPriceLookup.isbn(known) == HoardPriceLookup.isbn(it.isbn))
+        }
+    } else emptyList()
+    return MetadataDebugResult((open + google).distinctBy { HoardPriceLookup.isbn(it.isbn) }.take(30), log, !successful)
 }
+internal fun metadataCandidates(book: Book): List<BookResult> = metadataDebug(book).candidates
