@@ -7,7 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 
-internal fun needsMetadata(book: Book) = validIsbn(book.isbn) == null || book.author.isBlank() || book.language.isBlank() || book.publisher.isBlank()
+internal fun needsMetadata(book: Book) = validIsbn(book.isbn) == null || book.author.isBlank() || book.language.isBlank() || book.publisher.isBlank() || book.year <= 0 || book.editionKey.isBlank() || book.workKey.isBlank()
 
 internal fun applyMetadata(book: Book, result: BookResult): Book {
     val existing = HoardPriceLookup.isbn(book.isbn)
@@ -17,12 +17,13 @@ internal fun applyMetadata(book: Book, result: BookResult): Book {
         author = book.author.ifBlank { result.author },
         language = book.language.ifBlank { result.language },
         publisher = book.publisher.ifBlank { result.publisher },
+        year = if (book.year > 0) book.year else result.year ?: 0,
         editionKey = book.editionKey.ifBlank { result.editionKey },
         workKey = book.workKey.ifBlank { result.workKey.orEmpty() })
 }
 
 @Composable
-internal fun MetadataRepairPanel(books: List<Book>, onApply: (String, BookResult) -> Unit) {
+internal fun MetadataRepairPanel(books: List<Book>, autoScan: Boolean = false, onApply: (String, BookResult) -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -34,7 +35,8 @@ internal fun MetadataRepairPanel(books: List<Book>, onApply: (String, BookResult
     Text("Library maintenance", style = MaterialTheme.typography.headlineSmall)
     Text("${missing.size} of ${books.size} books have incomplete metadata")
     Text("Search online using ISBN, title and author. Confirm the exact edition before saving. Existing covers, reading history and manual prices stay unchanged.")
-    Button(enabled = !busy && missing.isNotEmpty(), onClick = {
+    fun startScan() {
+        if (busy || missing.isEmpty()) return
         val targets = missing.toList()
         busy = true
         suggestions = emptyMap()
@@ -46,7 +48,10 @@ internal fun MetadataRepairPanel(books: List<Book>, onApply: (String, BookResult
                     status = "Checking ${index + 1} of ${targets.size}"
                     try {
                         val result = withContext(Dispatchers.IO) { metadataDebug(book) }
-                        suggestions = suggestions + (book.id to result.candidates)
+                        val known = HoardPriceLookup.isbn(book.isbn)
+                        val exact = result.candidates.firstOrNull { known != null && HoardPriceLookup.isbn(it.isbn) == known }
+                        if (exact != null) onApply(book.id, exact)
+                        else suggestions = suggestions + (book.id to result.candidates)
                         diagnostics = diagnostics + (book.id to result.diagnostics)
                         if (result.failed) errors++
                     } catch (e: CancellationException) { throw e }
@@ -57,7 +62,9 @@ internal fun MetadataRepairPanel(books: List<Book>, onApply: (String, BookResult
                 status = "${suggestions.values.count { it.isNotEmpty() }} books with suggestions · $errors service errors"
             } finally { busy = false }
         }
-    }) { Text("Scan library") }
+    }
+    LaunchedEffect(autoScan) { if (autoScan) startScan() }
+    Button(enabled = !busy && missing.isNotEmpty(), onClick = { startScan() }) { Text("Scan library") }
     if (busy) TextButton(onClick = { job?.cancel(); status = "Scan cancelled" }) { Text("Cancel") }
     Text(status)
     Text("DEBUG: provider responses and errors")
