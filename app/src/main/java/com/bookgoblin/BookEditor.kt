@@ -52,6 +52,7 @@ import java.time.YearMonth
     var author by remember(existing?.id) { mutableStateOf(existing?.author ?: suggestion?.author ?: "") }
     var type by remember(existing?.id) { mutableStateOf(existing?.type ?: "Book") }
     var ownedFormats by remember(existing?.id) { mutableStateOf(existing?.ownedFormats ?: emptySet<String>()) }
+    var editionSuggested by remember(existing?.id) { mutableStateOf(existing?.editionSuggested ?: (suggestion?.isbn?.isNotBlank() == true)) }
     var isbn by remember(existing?.id) { mutableStateOf(existing?.isbn ?: suggestion?.isbn ?: "") }
     var language by remember(existing?.id) { mutableStateOf(existing?.language ?: suggestion?.language.orEmpty()) }
     var publisher by remember(existing?.id) { mutableStateOf(existing?.publisher ?: suggestion?.publisher.orEmpty()) }
@@ -114,7 +115,7 @@ import java.time.YearMonth
         if(isbnBusy)return
         discovery=true
         if(code==null){isbnNotice="This barcode is not a valid ISBN. Scan another barcode or enter the ISBN manually.";return}
-        isbn=code;isbnBusy=true;error="";isbnNotice=""
+        isbn=code;editionSuggested=false;isbnBusy=true;error="";isbnNotice=""
         lookupScope.launch {
             try { val result=withContext(Dispatchers.IO){lookupIsbn(code)}
                 if(result==null)isbnNotice="No book found for ISBN $code. Try another scan, search by title, or enter details manually." else {
@@ -176,7 +177,8 @@ import java.time.YearMonth
         OutlinedTextField(searchQuery, { searchQuery = it; lookupEnabled = true; selectedLookup++; detailStatus = "" }, Modifier.fillMaxWidth(), label = { Text(if (searchMode == SearchMode.All) "Search books" else "Search by " + searchMode.name.lowercase()) }, singleLine = true)
         Text(if (searchMode == SearchMode.Series) "Series matches depend on Open Library metadata; other related books may appear." else "Search Open Library by title, author or series.", color = Muted, fontSize = 12.sp)
         OutlinedButton(enabled=!isbnBusy,onClick={scanBarcode()}){Text("Scan ISBN barcode")}
-        OutlinedTextField(isbn,{isbn=it},Modifier.fillMaxWidth(),label={Text("ISBN")},singleLine=true)
+        OutlinedTextField(isbn,{isbn=it;editionSuggested=false},Modifier.fillMaxWidth(),label={Text("ISBN")},singleLine=true)
+        if (editionSuggested) Text("Suggested edition · edit ISBN or scan your copy to confirm")
         TextButton(enabled=!isbnBusy,onClick={findIsbn(isbn)}){Text(if(isbnBusy)"Looking up ISBN…" else "Find ISBN")}
         if (isbnNotice.isNotBlank()) {
             Surface(color = Panel, shape = RoundedCornerShape(12.dp)) {
@@ -195,7 +197,7 @@ import java.time.YearMonth
                     title = result.title
                     searchQuery = result.title
                     author = result.author
-                    language = result.language; publisher = result.publisher; editionKey = result.editionKey; isbn = result.isbn
+                    language = result.language; publisher = result.publisher; editionKey = result.editionKey; isbn = result.isbn; editionSuggested = isbn.isNotBlank()
                     workKey = result.workKey ?: ""
                     description = ""
                     year = result.year?.takeIf { it in 1..9999 }?.toString() ?: ""
@@ -299,7 +301,7 @@ import java.time.YearMonth
 
             }
         }
-        proposedIsbn?.let { code -> AlertDialog(onDismissRequest={proposedIsbn=null},title={Text("Save edition ISBN?")},text={Text("Does $code identify your actual copy, not just its cover?")},confirmButton={TextButton(onClick={isbn=code;proposedIsbn=null;isbnNotice=""}){Text("Save ISBN")}},dismissButton={TextButton(onClick={proposedIsbn=null}){Text("Cover only")}}) }
+        proposedIsbn?.let { code -> AlertDialog(onDismissRequest={proposedIsbn=null},title={Text("Save edition ISBN?")},text={Text("Does $code identify your actual copy, not just its cover?")},confirmButton={TextButton(onClick={isbn=code;editionSuggested=false;proposedIsbn=null;isbnNotice=""}){Text("Save ISBN")}},dismissButton={TextButton(onClick={proposedIsbn=null}){Text("Cover only")}}) }
         if(gallery) CoverGallery(workKey,title,author,onDismiss={gallery=false},onSelect={url, editionIsbn -> cover=url;coverLocked=true;gallery=false; if (isbn.isBlank() && editionIsbn != null) { isbnNotice="Edition ISBN available: $editionIsbn. Confirm it matches your copy."; proposedIsbn=editionIsbn } })
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         if (error.isNotBlank()) Text(error, color = Color(0xFFFFAA80))
@@ -307,7 +309,7 @@ import java.time.YearMonth
             val p = progress.toIntOrNull(); val t = if (total.isBlank()) 0 else total.toIntOrNull(); val sn = if (seriesNumber.isBlank()) 0 else seriesNumber.toIntOrNull()
             error = when { title.isBlank() -> "Please enter a title."; p == null || p < 0 || t == null || t < 0 -> "Enter valid non-negative whole numbers."; sn == null || sn < 0 -> "Enter a valid series number."; t > 0 && p > t -> "Progress cannot exceed the total."; else -> "" }
             if (year.isNotBlank() && year.toIntOrNull()?.let { it in 1..9999 } != true) error = "Enter a valid publication year."
-            if (error.isEmpty() && p != null && t != null && sn != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover, series.trim(), sn, genre.trim(), rating, favorite, lists.trim(), existing?.history ?: emptyList(), year.toIntOrNull() ?: 0, workKey, description.trim(), coverLocked = coverLocked, ownedFormats = ownedFormats, isbn = isbn, language = language, publisher = publisher.trim(), editionKey = editionKey, originalTitle = originalTitle.trim(), translator = translator.trim(), journal = existing?.journal ?: emptyList(), wanted = existing?.wanted ?: false, priority = existing?.priority ?: "Normal", priceCents = existing?.priceCents ?: -1, purchaseLink = existing?.purchaseLink.orEmpty(), preferredFormat = existing?.preferredFormat.orEmpty()))
+            if (error.isEmpty() && p != null && t != null && sn != null) onSave(Book(existing?.id ?: UUID.randomUUID().toString(), title.trim(), author.trim(), type, status, p, t, notes.trim(), cover, series.trim(), sn, genre.trim(), rating, favorite, lists.trim(), existing?.history ?: emptyList(), year.toIntOrNull() ?: 0, workKey, description.trim(), coverLocked = coverLocked, ownedFormats = ownedFormats, isbn = isbn, editionSuggested = editionSuggested, language = language, publisher = publisher.trim(), editionKey = editionKey, originalTitle = originalTitle.trim(), translator = translator.trim(), journal = existing?.journal ?: emptyList(), wanted = existing?.wanted ?: false, priority = existing?.priority ?: "Normal", priceCents = existing?.priceCents ?: -1, purchaseLink = existing?.purchaseLink.orEmpty(), preferredFormat = existing?.preferredFormat.orEmpty()))
         }, modifier = Modifier.fillMaxWidth()) { Text("Save book") }
 
 
