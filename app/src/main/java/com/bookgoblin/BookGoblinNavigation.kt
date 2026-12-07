@@ -73,6 +73,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     var metadataStatus by remember { mutableStateOf("") }
     var metadataBusy by remember { mutableStateOf(false) }
     var scanOnEntry by remember { mutableStateOf(false) }
+    var entryMetadataIds by remember { mutableStateOf(emptySet<String>()) }
     var suggestedBook by remember { mutableStateOf<BookResult?>(null) }
     fun toggleAuthor(name: String) {
         val clean = name.trim()
@@ -104,6 +105,10 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     var filtersOpen by remember { mutableStateOf(false) }
     fun clearFilters() { filter = "All"; listFilter = "All lists"; authorFilter = "Any"; genreFilter = "Any"; yearFilter = "Any"; statusFilter = "Any"; seriesFilter = "Any"; ratingFilter = "Any" }
     var confirmDelete by remember { mutableStateOf(false) }
+    fun reviewEntryMetadata(items: List<Book>) {
+        entryMetadataIds = items.filter(::needsMetadata).map { it.id }.toSet()
+        if (entryMetadataIds.isNotEmpty()) { scanOnEntry = true; screen = "OptionsMetadata" }
+    }
     fun save(b: Book) {
         if (wishlistMode) {
             if (books.any { sameWork(it, b) } || wishlist.any { sameWork(it, b) }) wishlistMessage = "Already in your library or wishlist."
@@ -118,6 +123,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
         val updated = if (delta > 0) preserved.copy(history = preserved.history + ReadingEntry(LocalDate.now().toString(), delta, if (b.type == "Audiobook") "minutes" else "pages")) else preserved
         val next = if (previous != null) books.map { if (it.id == b.id) updated else it } else books + updated
         persist(next); books = next; selected = b.id; screen = "Detail"
+        if (previous == null || needsMetadata(updated)) reviewEntryMetadata(listOf(updated))
     }
     val coverContext = LocalContext.current.applicationContext
     var backupWarning by remember { mutableStateOf("") }
@@ -158,7 +164,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     }
     val showArtworkNotice = missingArtwork.any { it !in dismissedArtwork }
     val book = books.find { it.id == selected }
-    BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection" || (screen == "AnalyticsResults" || screen == "HoardValue")) { if (screen == "OptionsArtwork") screen = artworkReturn else if (screen.startsWith("Options")) screen = "Options" else if (screen == "Collection") screen = "Home" else if ((screen == "AnalyticsResults" || screen == "HoardValue")) screen = "Stats" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") authorReturn else if (screen == "Edit" && book != null) "Detail" else if (screen == "Detail") detailReturn else "Library" }
+    BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection" || (screen == "AnalyticsResults" || screen == "HoardValue")) { if (screen == "OptionsArtwork") screen = artworkReturn else if (screen.startsWith("Options")) { scanOnEntry = false; entryMetadataIds = emptySet(); screen = "Options" } else if (screen == "Collection") screen = "Home" else if ((screen == "AnalyticsResults" || screen == "HoardValue")) screen = "Stats" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") authorReturn else if (screen == "Edit" && book != null) "Detail" else if (screen == "Detail") detailReturn else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
         if (screen !in listOf("Edit", "Detail", "Journal")) NavigationBar(containerColor = Color(0xFF161616)) {
             listOf("Home", "Library", "Add", "Stats", "Options").forEach { tab ->
@@ -272,8 +278,8 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                         }
                     }
                 }
-                "Options" -> OptionsScreen(backupWarning, updateState.available) { artworkReturn = "Options"; screen = it }
-                "OptionsMetadata" -> OptionsPage(onBack = { screen = "Options" }) { MetadataRepairPanel(books) { id, result -> val next = books.map { if (it.id == id) applyMetadata(it, result) else it }; persist(next); books = next } }
+                "Options" -> OptionsScreen(backupWarning, updateState.available) { scanOnEntry = false; entryMetadataIds = emptySet(); artworkReturn = "Options"; screen = it }
+                "OptionsMetadata" -> OptionsPage(onBack = { scanOnEntry = false; entryMetadataIds = emptySet(); screen = "Options" }) { MetadataRepairPanel(if (scanOnEntry) books.filter { it.id in entryMetadataIds } else books, autoScan = scanOnEntry) { id, result -> val next = books.map { if (it.id == id) applyMetadata(it, result) else it }; persist(next); books = next } }
                 "OptionsArtwork" -> OptionsPage(onBack = { screen = artworkReturn }) { ArtworkPanel(books + wishlist) }
                 "OptionsBackup" -> OptionsPage(onBack = { screen = "Options" }) {
                     if (backupWarning.isNotBlank()) Text("Automatic backup: " + backupWarning, color = MaterialTheme.colorScheme.error)
@@ -285,12 +291,14 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                         LiveRestoreJournal.replace(coverContext, prefs, BookCodec.encode(books + wishlist), next, settings, persistAll)
                         if (authors != null) favoriteAuthors = authors
                         books = next.filterNot { it.wanted }; wishlist = next.filter { it.wanted }; selected = null
+                        reviewEntryMetadata(books)
                     })
                 }
                 "OptionsImport" -> OptionsPage(onBack = { screen = "Options" }) {
                     LibraryImportPanel(books + wishlist) { imported ->
                         val next = books + imported
                         persist(next); books = next
+                        reviewEntryMetadata(imported)
                     }
                 }
                 "OptionsUpdates" -> OptionsPage(onBack = { screen = "Options" }) { if (isolatedPilot) Text("Updates disabled in the isolated engine pilot.") else UpdatePanelContent(updateState) }
