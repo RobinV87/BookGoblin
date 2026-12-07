@@ -279,7 +279,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                     }
                 }
                 "Options" -> OptionsScreen(backupWarning, updateState.available) { scanOnEntry = false; entryMetadataIds = emptySet(); artworkReturn = "Options"; screen = it }
-                "OptionsMetadata" -> OptionsPage(onBack = { scanOnEntry = false; entryMetadataIds = emptySet(); screen = "Options" }) { MetadataRepairPanel(if (scanOnEntry) books.filter { it.id in entryMetadataIds } else books, autoScan = scanOnEntry) { id, result -> val next = books.map { if (it.id == id) applyMetadata(it, result) else it }; persist(next); books = next } }
+                "OptionsMetadata" -> OptionsPage(onBack = { scanOnEntry = false; entryMetadataIds = emptySet(); screen = "Options" }) { MetadataRepairPanel(if (scanOnEntry) books.filter { it.id in entryMetadataIds } else books, autoScan = scanOnEntry) { id, result, suggested -> val next = books.map { if (it.id == id) applyMetadata(it, result, suggested) else it }; persist(next); books = next } }
                 "OptionsArtwork" -> OptionsPage(onBack = { screen = artworkReturn }) { ArtworkPanel(books + wishlist) }
                 "OptionsBackup" -> OptionsPage(onBack = { screen = "Options" }) {
                     if (backupWarning.isNotBlank()) Text("Automatic backup: " + backupWarning, color = MaterialTheme.colorScheme.error)
