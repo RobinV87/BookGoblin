@@ -28,6 +28,7 @@ internal fun MetadataRepairPanel(books: List<Book>, onApply: (String, BookResult
     var job by remember { mutableStateOf<Job?>(null) }
     var status by remember { mutableStateOf("") }
     var suggestions by remember { mutableStateOf<Map<String, List<BookResult>>>(emptyMap()) }
+    var diagnostics by remember { mutableStateOf<Map<String, List<String>>>(emptyMap()) }
     var reviewing by remember { mutableStateOf<Book?>(null) }
     val missing = books.filter(::needsMetadata)
     Text("Library maintenance", style = MaterialTheme.typography.headlineSmall)
@@ -37,16 +38,20 @@ internal fun MetadataRepairPanel(books: List<Book>, onApply: (String, BookResult
         val targets = missing.toList()
         busy = true
         suggestions = emptyMap()
+        diagnostics = emptyMap()
         job = scope.launch {
             var errors = 0
             try {
                 for ((index, book) in targets.withIndex()) {
                     status = "Checking ${index + 1} of ${targets.size}"
                     try {
-                        val matches = withContext(Dispatchers.IO) { metadataCandidates(book) }
-                        suggestions = suggestions + (book.id to matches)
+                        val result = withContext(Dispatchers.IO) { metadataDebug(book) }
+                        suggestions = suggestions + (book.id to result.candidates)
+                        diagnostics = diagnostics + (book.id to result.diagnostics)
+                        if (result.failed) errors++
                     } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { errors++; if (errors >= 5) break }
+                    catch (e: Exception) { errors++; diagnostics = diagnostics + (book.id to listOf("${e.javaClass.simpleName}: ${e.message.orEmpty()}")) }
+                    if (errors >= 5) { status = "Paused after five failed books; see diagnostics below"; break }
                     delay(1100)
                 }
                 status = "${suggestions.values.count { it.isNotEmpty() }} books with suggestions · $errors service errors"
@@ -55,6 +60,9 @@ internal fun MetadataRepairPanel(books: List<Book>, onApply: (String, BookResult
     }) { Text("Scan library") }
     if (busy) TextButton(onClick = { job?.cancel(); status = "Scan cancelled" }) { Text("Cancel") }
     Text(status)
+    Text("DEBUG: provider responses and errors")
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    TextButton(enabled = diagnostics.isNotEmpty(), onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(books.joinToString("\n") { book -> book.title + ": " + diagnostics[book.id].orEmpty().joinToString(" | ") })) }) { Text("Copy diagnostic report") }
     missing.forEach { book ->
         val matches = suggestions[book.id]
         OutlinedCard(Modifier.fillMaxWidth()) {
@@ -62,6 +70,7 @@ internal fun MetadataRepairPanel(books: List<Book>, onApply: (String, BookResult
                 Text(book.title)
                 Text(book.author.ifBlank { "Missing author" })
                 Text(if (validIsbn(book.isbn) == null) "Missing or invalid ISBN" else book.isbn)
+                diagnostics[book.id].orEmpty().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (matches != null) Text(if (matches.isEmpty()) "No matching edition found" else "${matches.size} possible editions")
                 if (!matches.isNullOrEmpty()) TextButton(onClick = { reviewing = book }) { Text("Review editions") }
             }
