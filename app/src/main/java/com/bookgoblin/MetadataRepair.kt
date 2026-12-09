@@ -52,12 +52,7 @@ internal fun MetadataRepairPanel(books: List<Book>, autoScan: Boolean = false, o
                         val exact = result.candidates.firstOrNull { known != null && HoardPriceLookup.isbn(it.isbn) == known }
                         if (exact != null) onApply(book.id, exact, book.editionSuggested)
                         else if (known == null) {
-                            val best = result.candidates.filter { HoardPriceLookup.isbn(it.isbn) != null }.maxByOrNull { candidate ->
-                                (if (book.language.isNotBlank() && candidate.language == book.language) 8 else 0) +
-                                (if (book.year > 0 && candidate.year == book.year) 4 else 0) +
-                                (if (book.publisher.isNotBlank() && candidate.publisher.equals(book.publisher, true)) 4 else 0) +
-                                (if (book.editionKey.isNotBlank() && candidate.editionKey == book.editionKey) 16 else 0)
-                            }
+                            val best = bestEditionSuggestion(book, result.candidates)
                             if (best != null) onApply(book.id, best, true)
                         }
                         suggestions = suggestions + (book.id to result.candidates)
@@ -100,7 +95,7 @@ internal fun MetadataRepairPanel(books: List<Book>, autoScan: Boolean = false, o
                     items(suggestions[book.id].orEmpty().size) { i ->
                         val candidate = suggestions[book.id].orEmpty()[i]
                         TextButton(onClick = { onApply(book.id, candidate, false); suggestions = suggestions - book.id; reviewing = null }) {
-                            Text(listOf(candidate.title, candidate.author, candidate.isbn, candidate.publisher, candidate.language, candidate.year?.toString().orEmpty()).filter { it.isNotBlank() }.joinToString(" · "))
+                            Text(listOf(candidate.title, candidate.author, candidate.isbn, candidate.publisher, candidate.language, candidate.year?.toString().orEmpty(), candidate.editionFormat).filter { it.isNotBlank() }.joinToString(" · "))
                         }
                     }
                 }

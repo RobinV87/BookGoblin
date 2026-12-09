@@ -7,7 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
 
-internal data class BookResult(val title: String, val author: String, val year: Int?, val pages: Int?, val coverUrl: String?, val genres: String, val workKey: String?, val seriesNames: List<String> = emptyList(), val language: String = "", val publisher: String = "", val editionKey: String = "", val isbn: String = "")
+internal data class BookResult(val title: String, val author: String, val year: Int?, val pages: Int?, val coverUrl: String?, val genres: String, val workKey: String?, val seriesNames: List<String> = emptyList(), val language: String = "", val publisher: String = "", val editionKey: String = "", val isbn: String = "", val editionFormat: String = "")
 internal data class SeriesInfo(val name: String, val number: Int?)
 private fun fetchJson(url: String): JSONObject = engineFetchJson(url) ?: legacyFetchJson(url)
 private fun legacyFetchJson(url: String): JSONObject {
@@ -177,14 +177,27 @@ internal fun validIsbn(raw: String): String? {
     if(s.matches(Regex("[0-9]{9}[0-9X]")) && s.mapIndexed{i,c->(if(c=='X')10 else c.digitToInt())*(10-i)}.sum()%11==0)return s
     return null
 }
+private fun optionalEditionDetails(url: String): JSONObject? = try { fetchJson(url) }
+catch (_: IOException) { null } catch (_: org.json.JSONException) { null }
+
 internal fun lookupIsbn(raw: String): BookResult? {
     val isbn=validIsbn(raw) ?: return null
-    val e=try { fetchJson("https://openlibrary.org/isbn/$isbn.json") } catch (e: IOException) { if (e.message == "HTTP 404") return null; throw e }
+    val e = try { fetchJson("https://openlibrary.org/isbn/$isbn.json") } catch (error: IOException) {
+        try {
+            val expected = HoardPriceLookup.isbn(isbn)
+            return searchGoogleBooks("isbn:$isbn", SearchMode.All, "").firstOrNull {
+                HoardPriceLookup.isbn(it.isbn) == expected
+            }
+        } catch (fallback: IOException) {
+            if (error.message == "HTTP 404") throw fallback
+            throw error
+        }
+    }
     val title=e.optString("title").takeIf{it.isNotBlank()} ?: return null
     val work=e.optJSONArray("works")?.optJSONObject(0)?.optString("key")?.takeIf{it.matches(Regex("/works/OL[0-9]+W"))}
-    val w=work?.let{fetchJson("https://openlibrary.org$it.json")}
+    val w=work?.let { optionalEditionDetails("https://openlibrary.org$it.json") }
     val authors=e.optJSONArray("authors") ?: w?.optJSONArray("authors")
-    val names=if(authors==null) "" else (0 until minOf(authors.length(),3)).mapNotNull{i->val a=authors.optJSONObject(i);val key=(a?.optJSONObject("author") ?: a)?.optString("key")?.takeIf{it.matches(Regex("/authors/OL[0-9]+A"))};key?.let{fetchJson("https://openlibrary.org$it.json").optString("name")}}.joinToString(", ")
+    val names=if(authors==null) "" else (0 until minOf(authors.length(),3)).mapNotNull{i->val a=authors.optJSONObject(i);val key=(a?.optJSONObject("author") ?: a)?.optString("key")?.takeIf{it.matches(Regex("/authors/OL[0-9]+A"))};key?.let{optionalEditionDetails("https://openlibrary.org$it.json")?.optString("name")}}.joinToString(", ")
     val cover=e.optJSONArray("covers")?.optLong(0)?.takeIf{it>0}
     return BookResult(title,names,Regex("[0-9]{4}").find(e.optString("publish_date"))?.value?.toIntOrNull(),e.optInt("number_of_pages").takeIf{it>0},cover?.let{"https://covers.openlibrary.org/b/id/$it-M.jpg"} ?: "https://covers.openlibrary.org/b/isbn/$isbn-M.jpg?default=false","",work, language = e.optJSONArray("languages")?.optJSONObject(0)?.optString("key")?.substringAfterLast('/').orEmpty(), publisher = e.optJSONArray("publishers")?.optString(0).orEmpty(), editionKey = e.optString("key"), isbn = isbn)
 }
@@ -192,15 +205,15 @@ internal fun lookupIsbn(raw: String): BookResult? {
 internal val bookLanguages = linkedMapOf("" to "Unknown", "eng" to "English", "dut" to "Nederlands", "ger" to "Deutsch", "fre" to "Français", "spa" to "Español", "ita" to "Italiano", "por" to "Português", "jpn" to "日本語", "chi" to "中文", "pol" to "Polski", "rus" to "Русский", "ara" to "العربية")
 internal fun bookLanguageName(code: String): String = bookLanguages[code] ?: code
 
-private fun searchGoogleBooks(query: String, mode: SearchMode, language: String): List<BookResult> {
+private fun searchGoogleBooks(query: String, mode: SearchMode, language: String, fetch: (String) -> JSONObject = ::fetchJson): List<BookResult> {
     val term = when (mode) {
         SearchMode.Title -> "intitle:$query"
         SearchMode.Author -> "inauthor:$query"
         else -> query
     }
-    val lang = mapOf("eng" to "en", "dut" to "nl", "ger" to "de", "fre" to "fr", "spa" to "es", "ita" to "it", "por" to "pt", "jpn" to "ja", "chi" to "zh", "pol" to "pl", "rus" to "ru", "ara" to "ar")[language]
-    val suffix = lang?.let { "&langRestrict=$it" }.orEmpty()
-    val data = fetchJson("https://www.googleapis.com/books/v1/volumes?q=" + URLEncoder.encode(term, "UTF-8") + "&maxResults=30" + suffix)
+    val langCodes = mapOf("eng" to "en", "dut" to "nl", "ger" to "de", "fre" to "fr", "spa" to "es", "ita" to "it", "por" to "pt", "jpn" to "ja", "chi" to "zh", "pol" to "pl", "rus" to "ru", "ara" to "ar")
+    val suffix = langCodes[language]?.let { "&langRestrict=$it" }.orEmpty()
+    val data = fetch("https://www.googleapis.com/books/v1/volumes?q=" + URLEncoder.encode(term, "UTF-8") + "&maxResults=30" + suffix)
     val items = data.optJSONArray("items") ?: return emptyList()
     return (0 until items.length()).mapNotNull { i ->
         val v = items.optJSONObject(i)?.optJSONObject("volumeInfo") ?: return@mapNotNull null
@@ -209,13 +222,81 @@ private fun searchGoogleBooks(query: String, mode: SearchMode, language: String)
         val author = if (authors == null) "" else (0 until minOf(authors.length(), 3)).joinToString(", ") { authors.optString(it) }
         val ids = v.optJSONArray("industryIdentifiers")
         val isbn = if (ids == null) "" else (0 until ids.length()).mapNotNull { validIsbn(ids.optJSONObject(it)?.optString("identifier").orEmpty()) }.firstOrNull().orEmpty()
-        BookResult(title, author, Regex("[0-9]{4}").find(v.optString("publishedDate"))?.value?.toIntOrNull(), v.optInt("pageCount").takeIf { it > 0 }, isbn.takeIf { it.isNotBlank() }?.let { "https://covers.openlibrary.org/b/isbn/$it-M.jpg?default=false" }, "", null, publisher = v.optString("publisher"), isbn = isbn)
+        BookResult(title, author, Regex("[0-9]{4}").find(v.optString("publishedDate"))?.value?.toIntOrNull(), v.optInt("pageCount").takeIf { it > 0 }, isbn.takeIf { it.isNotBlank() }?.let { "https://covers.openlibrary.org/b/isbn/$it-M.jpg?default=false" }, "", null, language = langCodes.entries.firstOrNull { it.value == v.optString("language") }?.key.orEmpty(), publisher = v.optString("publisher"), isbn = isbn)
     }
 }
 
 internal data class MetadataDebugResult(val candidates: List<BookResult>, val diagnostics: List<String>, val failed: Boolean)
 
-internal fun metadataDebug(book: Book): MetadataDebugResult {
+// Remove only a trailing edition marker, not arbitrary subtitles or volume numbers.
+private fun editionTitle(value: String): String = normalized(value.replace(
+    Regex("""\s*[\[(](?:(?:dutch|nederlandse|english|uk|us|paperback|hardcover|ebook)\s+)?(?:edition|editie)[\])]\s*$""", RegexOption.IGNORE_CASE),
+    ""
+))
+
+private fun editionFormat(value: String): String = when {
+    Regex("ebook|e book|electronic|kindle|epub|pdf").containsMatchIn(normalized(value)) -> "ebook"
+    Regex("audio|luisterboek").containsMatchIn(normalized(value)) -> "audio"
+    Regex("hardcover|hardback|hard cover|hard bound|gebonden").containsMatchIn(normalized(value)) -> "hardcover"
+    Regex("paperback|softcover|soft cover|mass market|broche").containsMatchIn(normalized(value)) -> "paperback"
+    else -> ""
+}
+
+private fun desiredFormats(book: Book): Set<String> =
+    (book.ownedFormats + book.preferredFormat + book.type).map(::editionFormat).filter { it.isNotBlank() }.toSet()
+
+internal fun editionPreference(book: Book, candidate: BookResult): Int {
+    val format = editionFormat(candidate.editionFormat)
+    val formats = desiredFormats(book)
+    return (if (book.language.isNotBlank() && candidate.language == book.language) 40 else 0) +
+        (if (format.isNotBlank() && format in formats) 20 else 0) +
+        (if (format.isNotBlank() && formats.isNotEmpty() && format !in formats) -20 else 0) +
+        (if (book.editionKey.isNotBlank() && book.editionKey == candidate.editionKey) 100 else 0) +
+        (if (book.publisher.isNotBlank() && book.publisher.equals(candidate.publisher, true)) 8 else 0) +
+        (if (book.year > 0 && book.year == candidate.year) 4 else 0) +
+        (if (book.cover.isNotBlank() && book.cover == candidate.coverUrl) 6 else 0)
+}
+
+internal fun bestEditionSuggestion(book: Book, candidates: List<BookResult>): BookResult? =
+    candidates.filter { candidate ->
+        val format = editionFormat(candidate.editionFormat)
+        val formats = desiredFormats(book)
+        (book.language.isBlank() || candidate.language == book.language) &&
+            (formats.isEmpty() || format.isBlank() || format in formats)
+    }.maxByOrNull { editionPreference(book, it) }
+
+internal fun parseIsbnEditions(data: JSONObject, work: BookResult, book: Book, trustedWork: Boolean): List<BookResult> {
+    val entries = data.optJSONArray("entries") ?: return emptyList()
+    val known = HoardPriceLookup.isbn(book.isbn)
+    return (0 until entries.length()).mapNotNull { index ->
+        val entry = entries.optJSONObject(index) ?: return@mapNotNull null
+        val title = entry.optString("title").trim().ifBlank { return@mapNotNull null }
+        val language = entry.optJSONArray("languages")?.optJSONObject(0)?.optString("key")?.substringAfterLast('/').orEmpty()
+        if (book.language.isNotBlank() && language.isNotBlank() && book.language != language) return@mapNotNull null
+        // A selected work ID identifies the work; an explicit matching language can establish a translated title.
+        if (editionTitle(title) != editionTitle(book.title) &&
+            !(trustedWork && book.language.isNotBlank() && book.language == language)) return@mapNotNull null
+        val isbns = listOf("isbn_13", "isbn_10").flatMap { field ->
+            val values = entry.optJSONArray(field)
+            (0 until (values?.length() ?: 0)).mapNotNull { validIsbn(values?.optString(it).orEmpty()) }
+        }
+        val isbn = (if (known == null) isbns.firstOrNull() else isbns.firstOrNull { HoardPriceLookup.isbn(it) == known })
+            ?: return@mapNotNull null
+        val cover = entry.optJSONArray("covers")?.optLong(0)?.takeIf { it > 0 }
+        work.copy(title = title, isbn = isbn, language = language,
+            publisher = entry.optJSONArray("publishers")?.optString(0).orEmpty(),
+            editionKey = entry.optString("key"), editionFormat = entry.optString("physical_format"),
+            year = Regex("[0-9]{4}").find(entry.optString("publish_date"))?.value?.toIntOrNull(),
+            pages = entry.optInt("number_of_pages").takeIf { it > 0 },
+            coverUrl = cover?.let { "https://covers.openlibrary.org/b/id/$it-M.jpg" })
+    }
+}
+
+internal fun metadataDebug(
+    book: Book,
+    fetch: (String) -> JSONObject = ::fetchJson,
+    byIsbn: (String) -> BookResult? = ::lookupIsbn
+): MetadataDebugResult {
     val log = mutableListOf<String>()
     var successful = false
     fun attempt(provider: String, block: () -> List<BookResult>): List<BookResult> {
@@ -230,41 +311,48 @@ internal fun metadataDebug(book: Book): MetadataDebugResult {
             emptyList()
         }
     }
-    fun matches(result: BookResult) = normalized(result.title) == normalized(book.title) &&
+    fun matches(result: BookResult) = editionTitle(result.title) == editionTitle(book.title) &&
         (book.author.isBlank() || normalized(result.author) == normalized(book.author))
     val known = validIsbn(book.isbn)
     if (known != null) {
-        val result = attempt("Open Library ISBN") { listOfNotNull(lookupIsbn(known)) }
+        val result = attempt("Open Library ISBN") { listOfNotNull(byIsbn(known)) }
         if (result.isNotEmpty()) return MetadataDebugResult(result, log, false)
     }
-    val open = attempt("Open Library editions") {
+    fun editions(work: BookResult, trusted: Boolean): List<BookResult> {
+        val key = work.workKey ?: return emptyList()
+        val found = mutableListOf<BookResult>()
+        for (page in 0 until 3) {
+            val offset = page * 100
+            val response = fetch("https://openlibrary.org$key/editions.json?limit=100&offset=$offset")
+            found += parseIsbnEditions(response, work, book, trusted)
+            val rowCount = response.optJSONArray("entries")?.length() ?: 0
+            if (rowCount < 100 || response.optInt("size", Int.MAX_VALUE) <= offset + rowCount ||
+                (known != null && found.isNotEmpty()) || found.size >= 30) break
+        }
+        return found
+    }
+    val selectedKey = book.workKey.takeIf { it.matches(Regex("/works/OL[0-9]+W")) }
+    val selected = selectedKey?.let { key ->
+        attempt("Open Library selected work") {
+            editions(BookResult(book.title, book.author, null, null, null, "", key), true)
+        }
+    }.orEmpty()
+    val open = if (selected.isNotEmpty()) selected else attempt("Open Library title and author") {
         val url = "https://openlibrary.org/search.json?title=" + URLEncoder.encode(book.title, "UTF-8") +
             "&author=" + URLEncoder.encode(book.author, "UTF-8") + "&fields=key,title,author_name&limit=10"
-        val works = parseSearchResults(fetchJson(url)).filter(::matches).take(2)
+        val works = parseSearchResults(fetch(url)).filter(::matches).filter { it.workKey != selectedKey }.take(2)
         log.add("Open Library: ${works.size} matching works")
-        works.flatMap { work ->
-            val key = work.workKey ?: return@flatMap emptyList()
-            val rows = fetchJson("https://openlibrary.org$key/editions.json?limit=100").optJSONArray("entries") ?: return@flatMap emptyList()
-            (0 until rows.length()).mapNotNull { index ->
-                val e = rows.optJSONObject(index) ?: return@mapNotNull null
-                val title = e.optString("title")
-                if (normalized(title) != normalized(book.title)) return@mapNotNull null
-                val lang = e.optJSONArray("languages")?.optJSONObject(0)?.optString("key")?.substringAfterLast('/').orEmpty()
-                if (book.language.isNotBlank() && lang.isNotBlank() && book.language != lang) return@mapNotNull null
-                val isbn = listOf("isbn_13","isbn_10").flatMap { field ->
-                    val a = e.optJSONArray(field)
-                    if (a == null) emptyList() else (0 until a.length()).mapNotNull { validIsbn(a.optString(it)) }
-                }.firstOrNull() ?: return@mapNotNull null
-                if (known != null && HoardPriceLookup.isbn(known) != HoardPriceLookup.isbn(isbn)) return@mapNotNull null
-                work.copy(title=title, isbn=isbn, language=lang, publisher=e.optJSONArray("publishers")?.optString(0).orEmpty(), editionKey=e.optString("key"), year=Regex("[0-9]{4}").find(e.optString("publish_date"))?.value?.toIntOrNull())
-            }
-        }
+        works.flatMap { editions(it, false) }
     }
-    val google = if (open.isEmpty()) attempt("Google Books") {
-        searchGoogleBooks((book.title + " " + book.author).trim(), SearchMode.All, book.language).filter {
-            matches(it) && validIsbn(it.isbn) != null && (known == null || HoardPriceLookup.isbn(known) == HoardPriceLookup.isbn(it.isbn))
+    val google = if (open.isEmpty() || book.language.isNotBlank() && open.none { it.language == book.language }) attempt("Google Books") {
+        searchGoogleBooks((book.title + " " + book.author).trim(), SearchMode.All, book.language, fetch).filter {
+            matches(it) && validIsbn(it.isbn) != null &&
+                (book.language.isBlank() || it.language.isBlank() || it.language == book.language) &&
+                (known == null || HoardPriceLookup.isbn(known) == HoardPriceLookup.isbn(it.isbn))
         }
     } else emptyList()
-    return MetadataDebugResult((open + google).distinctBy { HoardPriceLookup.isbn(it.isbn) }.take(30), log, !successful)
+    val ranked = (open + google).sortedByDescending { editionPreference(book, it) }
+        .distinctBy { HoardPriceLookup.isbn(it.isbn) }.take(30)
+    return MetadataDebugResult(ranked, log, !successful)
 }
 internal fun metadataCandidates(book: Book): List<BookResult> = metadataDebug(book).candidates
