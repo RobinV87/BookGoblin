@@ -114,6 +114,12 @@ import java.time.YearMonth
     var editionCandidates by remember { mutableStateOf<List<BookResult>>(emptyList()) }
     var editionDialog by remember { mutableStateOf(false) }
     var editionRequest by remember { mutableIntStateOf(0) }
+    fun invalidateEditionLookup() {
+        editionRequest++
+        editionBusy = false
+        editionCandidates = emptyList()
+        isbnNotice = ""
+    }
     fun useEdition(result: BookResult, confirmed: Boolean = false) {
         isbn = validIsbn(result.isbn).orEmpty()
         editionSuggested = isbn.isNotBlank() && !confirmed
@@ -124,7 +130,6 @@ import java.time.YearMonth
         if (result.year != null) year = result.year.toString()
     }
     fun resolveEdition() {
-        val token = ++selectedLookup
         val request = ++editionRequest
         val draft = Book(title=title, author=author, type=type, status=status, progress=0, total=0, notes="", language=language.ifBlank { searchLanguage }, workKey=workKey, cover=cover, ownedFormats=ownedFormats, preferredFormat=existing?.preferredFormat.orEmpty())
         editionBusy = true
@@ -133,13 +138,13 @@ import java.time.YearMonth
         lookupScope.launch {
             try {
                 val response = withContext(Dispatchers.IO) { metadataDebug(draft) }
-                if (token != selectedLookup) return@launch
+                if (request != editionRequest) return@launch
                 editionCandidates = response.candidates.filter { validIsbn(it.isbn) != null }
                 val best = bestEditionSuggestion(draft, editionCandidates)
                 if (best != null && validIsbn(isbn) == null) useEdition(best)
                 isbnNotice = if (best == null && validIsbn(isbn) == null) "No edition ISBN found: " + response.diagnostics.joinToString(" | ") else ""
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { if (token == selectedLookup) isbnNotice = "Edition lookup failed: " + e.message.orEmpty() }
+            catch (e: Exception) { if (request == editionRequest) isbnNotice = "Edition lookup failed: " + e.message.orEmpty() }
             finally { if (request == editionRequest) editionBusy = false }
         }
     }
@@ -149,7 +154,7 @@ import java.time.YearMonth
         if(isbnBusy)return
         discovery=true
         if(code==null){isbnNotice="This barcode is not a valid ISBN. Scan another barcode or enter the ISBN manually.";return}
-        selectedLookup++;editionRequest++;editionBusy=false;editionCandidates=emptyList()
+        selectedLookup++; detailStatus = ""; invalidateEditionLookup()
         isbn=code;editionSuggested=false;isbnBusy=true;error="";isbnNotice=""
         lookupScope.launch {
             try { val result=withContext(Dispatchers.IO){lookupIsbn(code)}
@@ -209,7 +214,7 @@ import java.time.YearMonth
             searchLanguage = bookLanguages.entries.firstOrNull { it.value == choice }?.key.orEmpty()
             lookupEnabled = true
         })
-        OutlinedTextField(searchQuery, { searchQuery = it; lookupEnabled = true; selectedLookup++; detailStatus = ""; isbnNotice = "" }, Modifier.fillMaxWidth(), label = { Text(if (searchMode == SearchMode.All) "Search books" else "Search by " + searchMode.name.lowercase()) }, singleLine = true)
+        OutlinedTextField(searchQuery, { searchQuery = it; lookupEnabled = true; selectedLookup++; detailStatus = ""; invalidateEditionLookup() }, Modifier.fillMaxWidth(), label = { Text(if (searchMode == SearchMode.All) "Search books" else "Search by " + searchMode.name.lowercase()) }, singleLine = true)
         Text(if (searchMode == SearchMode.Series) "Series matches depend on Open Library metadata; other related books may appear." else "Search Open Library by title, author or series.", color = Muted, fontSize = 12.sp)
         OutlinedButton(enabled=!isbnBusy,onClick={scanBarcode()}){Text("Scan ISBN barcode")}
         OutlinedTextField(isbn,{isbn=it;editionSuggested=false},Modifier.fillMaxWidth(),label={Text("ISBN")},singleLine=true)
@@ -232,7 +237,7 @@ import java.time.YearMonth
                     title = result.title
                     searchQuery = result.title
                     author = result.author
-                    editionRequest++; editionBusy = false; editionCandidates = emptyList()
+                    invalidateEditionLookup()
                     language = result.language.ifBlank { searchLanguage }; publisher = result.publisher; editionKey = result.editionKey; isbn = result.isbn; editionSuggested = isbn.isNotBlank()
                     workKey = result.workKey ?: ""
                     description = ""
@@ -285,8 +290,8 @@ import java.time.YearMonth
                             else AsyncImage(model = if (cover.startsWith("https://")) cover else File(cover), contentDescription = "Change cover", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(title, { title = it; selectedLookup++; detailStatus = "" }, Modifier.fillMaxWidth(), label = { Text("Title *") }, singleLine = true)
-        OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth(), label = { Text("Author") }, singleLine = true)
+        OutlinedTextField(title, { title = it; selectedLookup++; detailStatus = ""; invalidateEditionLookup() }, Modifier.fillMaxWidth(), label = { Text("Title *") }, singleLine = true)
+        OutlinedTextField(author, { author = it; invalidateEditionLookup() }, Modifier.fillMaxWidth(), label = { Text("Author") }, singleLine = true)
 
                         }
                     }
@@ -343,7 +348,7 @@ import java.time.YearMonth
 
             }
         }
-        if (editionDialog) AlertDialog(onDismissRequest={editionDialog=false}, title={Text("Choose edition")}, text={ LazyColumn(Modifier.heightIn(max=360.dp)) { items(editionCandidates) { candidate -> TextButton(onClick={useEdition(candidate, confirmed = true); editionDialog=false}) { Text(listOf(candidate.title,candidate.isbn,candidate.publisher,candidate.language,candidate.editionFormat,candidate.year?.toString().orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")) } }; if (editionBusy) item { Text("Searching editions…") }; if (!editionBusy && editionCandidates.isEmpty()) item { Text(isbnNotice.ifBlank { "No editions found" }) } } }, confirmButton={TextButton(onClick={editionDialog=false}){Text("Close")}})
+        if (editionDialog) AlertDialog(onDismissRequest={editionDialog=false}, title={Text("Choose edition")}, text={ LazyColumn(Modifier.heightIn(max=360.dp)) { items(editionCandidates) { candidate -> TextButton(onClick={useEdition(candidate, confirmed = true); if (existing == null && candidate.workKey == workKey) { title = candidate.title; selectedLookup++; detailStatus = "" }; editionDialog=false}) { Text(listOf(candidate.title,candidate.isbn,candidate.publisher,candidate.language,candidate.editionFormat,candidate.year?.toString().orEmpty()).filter { it.isNotBlank() }.joinToString(" · ")) } }; if (editionBusy) item { Text("Searching editions…") }; if (!editionBusy && editionCandidates.isEmpty()) item { Text(isbnNotice.ifBlank { "No editions found" }) } } }, confirmButton={TextButton(onClick={editionDialog=false}){Text("Close")}})
         proposedIsbn?.let { code -> AlertDialog(onDismissRequest={proposedIsbn=null},title={Text("Save edition ISBN?")},text={Text("Does $code identify your actual copy, not just its cover?")},confirmButton={TextButton(onClick={isbn=code;editionSuggested=false;proposedIsbn=null;isbnNotice=""}){Text("Save ISBN")}},dismissButton={TextButton(onClick={proposedIsbn=null}){Text("Cover only")}}) }
         if(gallery) CoverGallery(workKey,title,author,onDismiss={gallery=false},onSelect={url, editionIsbn -> cover=url;coverLocked=true;gallery=false; if (isbn.isBlank() && editionIsbn != null) { isbnNotice="Edition ISBN available: $editionIsbn. Confirm it matches your copy."; proposedIsbn=editionIsbn } })
         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
