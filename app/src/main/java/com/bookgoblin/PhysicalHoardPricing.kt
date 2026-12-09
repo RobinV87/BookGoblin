@@ -9,7 +9,7 @@ import kotlinx.coroutines.withContext
 
 internal object PhysicalHoardPricing {
     private const val TTL = 7L * 24 * 60 * 60 * 1000
-    fun eligible(book: Book) = book.ownedFormats.size == 1 &&
+    fun eligible(book: Book) = !book.editionSuggested && book.ownedFormats.size == 1 &&
         book.ownedFormats.first() in setOf("Paperback", "Hardcover", "Physical (other)") &&
         HoardPriceLookup.isbn(book.isbn) != null
 

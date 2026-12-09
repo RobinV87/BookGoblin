@@ -204,7 +204,7 @@ internal fun HoardValueScreen(books: List<Book>, onBack: () -> Unit, onPrice: (S
                         Column(Modifier.weight(1f).padding(8.dp)) {
                             Text(book.title)
                             if (book.appraisalCents < 0 && !quotes.containsKey(quoteKey(book))) Text(
-                                if (HoardPriceLookup.isbn(book.isbn) == null) "Missing or invalid ISBN" else if (!eligible(book)) "Manual price needed for format" else "No quote loaded",
+                                if (HoardPriceLookup.isbn(book.isbn) == null) "Missing or invalid ISBN" else if (book.editionSuggested) "Confirm the edition in Edit book" else if (!eligible(book)) "Manual price needed for format" else "No quote loaded",
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }

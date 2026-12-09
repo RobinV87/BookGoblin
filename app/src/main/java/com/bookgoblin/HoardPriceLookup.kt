@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 internal object HoardPriceLookup {
     private const val TTL = 7L * 24 * 60 * 60 * 1000
     fun eligible(book: Book): Boolean =
-        book.ownedFormats.isNotEmpty() && book.ownedFormats.all { it in setOf("EPUB", "PDF", "Kindle") } &&
+        !book.editionSuggested && book.ownedFormats.isNotEmpty() && book.ownedFormats.all { it in setOf("EPUB", "PDF", "Kindle") } &&
             isbn(book.isbn) != null
 
     fun isbn(raw: String): String? {
