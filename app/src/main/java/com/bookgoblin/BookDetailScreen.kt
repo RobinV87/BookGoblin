@@ -78,6 +78,7 @@ internal fun BookDetailScreen(
                     }
                 }
             }
+            if (book.type != "Audiobook" && !book.wanted) item { ReaderLinkPanel(book.id) }
             item {
                 TabRow(selectedTabIndex = tab, containerColor = Background, contentColor = Orange) {
                     listOf("Overview", "Journal", "History").forEachIndexed { index, label -> Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) }) }
