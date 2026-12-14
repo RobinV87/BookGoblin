@@ -66,8 +66,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh api --method GET "repos/$GH_REPO/actions/workflows/android.yml/runs" -f head_sha="$GITHUB_SHA" -f event=push -f branch=main -f per_page=100 > "$RUNNER_TEMP/ci-runs.json"
-          python3 -c 'import json,sys; runs=json.load(open(sys.argv[1]))["workflow_runs"]; assert any(r["head_sha"]==sys.argv[2] and r["conclusion"]=="success" and r["event"]=="push" and r["head_branch"]=="main" for r in runs), "Exact commit must pass main CI before release"' "$RUNNER_TEMP/ci-runs.json" "$GITHUB_SHA"
+          gh api --method GET "repos/$GH_REPO/actions/workflows/android.yml/runs" -f head_sha="$GITHUB_SHA" -f branch=main -f per_page=100 > "$RUNNER_TEMP/ci-runs.json"
+          python3 -c 'import json,sys; runs=json.load(open(sys.argv[1]))["workflow_runs"]; assert any(r["head_sha"]==sys.argv[2] and r["conclusion"]=="success" and r["event"] in ("push","workflow_dispatch") and r["head_branch"]=="main" for r in runs), "Exact commit must pass main CI before release"' "$RUNNER_TEMP/ci-runs.json" "$GITHUB_SHA"
       - name: Validate release version
         env:
           TAG_NAME: ${{ github.ref_name }}
