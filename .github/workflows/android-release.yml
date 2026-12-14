@@ -142,7 +142,7 @@ jobs:
         run: ./gradlew --no-daemon -PgoblinEnginePilot=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
       - name: Build signed release
         if: "!inputs.engine_verification && !inputs.tester_zip"
-        run: ./gradlew --build-cache --profile "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:lintRelease :app:testReleaseUnitTest :app:assembleRelease
+        run: ./gradlew --build-cache --profile "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:lintDebug :app:testDebugUnitTest :app:assembleRelease
       - name: Verify package and installed certificate continuity
         env:
           GH_TOKEN: ${{ github.token }}
