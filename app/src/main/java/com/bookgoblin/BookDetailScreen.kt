@@ -30,6 +30,7 @@ internal fun BookDetailScreen(
     var expanded by remember(book.id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var progressDialog by remember(book.id) { mutableStateOf(false) }
+    val readerFraction = if (book.type != "Audiobook" && !book.wanted) ReaderProgressSync(book, onProgress) else null
     val unit = if (book.type == "Audiobook") "minutes" else "pages"
     val fraction = if (book.total > 0) (book.progress.toFloat() / book.total).coerceIn(0f,1f) else 0f
     Column(Modifier.fillMaxSize()) {
@@ -72,6 +73,7 @@ internal fun BookDetailScreen(
                             Text("${book.progress} / ${book.total.takeIf { it > 0 } ?: "?"} $unit", color = Muted, fontSize = 12.sp)
                             if (book.total > 0) Text("${(book.total-book.progress).coerceAtLeast(0)} remaining", color = Muted, fontSize = 12.sp)
                         }
+                        if (readerFraction != null) Text("GoblinReader: ${(readerFraction * 100).toInt()}% · estimated page progress", color = Muted, fontSize = 12.sp)
                         Button(onClick = { progressDialog = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
                             Text(when(book.status) { "Want to read" -> "Start reading"; "On hold" -> "Resume reading"; "Finished" -> "Update progress"; else -> "Continue reading" })
                         }
