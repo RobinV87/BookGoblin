@@ -47,6 +47,14 @@ internal object ReaderBridge {
         signatures != null && signatures.size == 1 &&
             hex(MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray())) == PIN
     }.getOrDefault(false)
+    fun progress(context: Context, id: String): Double? {
+        if (!validId(id) || !trusted(context)) return null
+        return runCatching {
+            val result = context.contentResolver.call(android.net.Uri.parse("content://online.goblin.reader.progress"), "progress.v1", id, null)
+            if (result?.getString("fileId") != id || !result.containsKey("fraction")) null
+            else result.getDouble("fraction").takeIf { it.isFinite() && it in 0.0..1.0 }
+        }.getOrNull()
+    }
     fun open(context: Context, id: String) {
         require(validId(id))
         check(trusted(context)) { "Official GoblinReader is not installed or its signature differs." }
@@ -112,4 +120,55 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
             enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Linking…" else if (linked == null) "Link EPUB" else "Change linked EPUB") }
         if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+internal fun estimatedReaderPages(fraction: Double, total: Int): Int? {
+    if (!fraction.isFinite() || fraction !in 0.0..1.0 || total <= 0) return null
+    return (fraction * total).toInt().coerceIn(0, total)
+}
+
+@Composable
+internal fun ReaderProgressSync(book: Book, onProgress: (Int, String) -> Unit): Double? {
+    val context = LocalContext.current
+    val currentBook by rememberUpdatedState(book)
+    val save by rememberUpdatedState(onProgress)
+    var fraction by remember(book.id) { mutableStateOf<Double?>(null) }
+    val scope = rememberCoroutineScope()
+    val prefs = remember(context) { context.getSharedPreferences("reader_links", Context.MODE_PRIVATE) }
+    DisposableEffect(context, book.id) {
+        var job: kotlinx.coroutines.Job? = null
+        fun refresh() {
+            job?.cancel()
+            val id = prefs.getString(book.id, null)
+            fraction = null
+            if (id == null) return
+            job = scope.launch {
+                val value = withContext(Dispatchers.IO) { ReaderBridge.progress(context, id) }
+                if (prefs.getString(book.id, null) != id) return@launch
+                fraction = value
+                val latest = currentBook
+                val pages = value?.let { estimatedReaderPages(it, latest.total) } ?: return@launch
+                if (pages > latest.progress && latest.status in listOf("Want to read", "Reading")) {
+                    // Never mark finished automatically: EPUB progression is not a completion signal.
+                    if (pages < latest.total) save(pages, "Reading")
+                }
+            }
+        }
+        val owner = context as? androidx.lifecycle.LifecycleOwner
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refresh()
+        }
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == book.id) refresh()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        owner?.lifecycle?.addObserver(observer)
+        refresh()
+        onDispose {
+            job?.cancel()
+            owner?.lifecycle?.removeObserver(observer)
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        }
+    }
+    return fraction
 }
