@@ -29,6 +29,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   validate:
+    if: inputs.engine_verification || inputs.tester_zip
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -41,7 +42,7 @@ jobs:
       - if: '!inputs.tester_zip'
         run: ./gradlew --build-cache :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
   release:
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/android-build-')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    if: ${{ !cancelled() && (needs.validate.result == 'success' || needs.validate.result == 'skipped') && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/android-build-')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
     needs: validate
     environment: goblinengine
     runs-on: ubuntu-24.04
@@ -56,7 +57,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
         with:
-          cache-disabled: true
+          cache-read-only: true
       - name: Validate release version
         env:
           TAG_NAME: ${{ github.ref_name }}
@@ -141,7 +142,7 @@ jobs:
         run: ./gradlew --no-daemon -PgoblinEnginePilot=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
       - name: Build signed release
         if: "!inputs.engine_verification && !inputs.tester_zip"
-        run: ./gradlew "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
+        run: ./gradlew --build-cache --profile "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:lintRelease :app:testReleaseUnitTest :app:assembleRelease
       - name: Verify package and installed certificate continuity
         env:
           GH_TOKEN: ${{ github.token }}
