@@ -57,13 +57,22 @@ internal object ReaderBridge {
 }
 
 @Composable
-internal fun ReaderLinkPanel(bookId: String) {
+internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn: String) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("reader_links", Context.MODE_PRIVATE) }
     var linked by remember(bookId) { mutableStateOf(prefs.getString(bookId, null)) }
     var status by remember(bookId) { mutableStateOf("") }
     var busy by remember(bookId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val matcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val id = result.data?.getStringExtra("com.goblinengine.bridge.FILE_ID").orEmpty()
+        if (result.resultCode == android.app.Activity.RESULT_OK && ReaderBridge.validId(id) && ReaderBridge.trusted(context)) {
+            if (prefs.edit().putString(bookId, id).commit()) {
+                linked = id
+                status = "Matched with GoblinReader."
+            } else status = "Could not save link."
+        } else status = "No match selected. Existing link unchanged."
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             busy = true
@@ -90,6 +99,15 @@ internal fun ReaderLinkPanel(bookId: String) {
             }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Open in GoblinReader") }
             TextButton(onClick = { prefs.edit().remove(bookId).apply(); linked = null; status = "" }, enabled = !busy) { Text("Remove reader link") }
         }
+        OutlinedButton(onClick = {
+            status = runCatching {
+                check(ReaderBridge.trusted(context)) { "Official GoblinReader is not installed or its signature differs." }
+                matcher.launch(Intent("com.goblinengine.bridge.MATCH_BOOK").setPackage(ReaderBridge.PACKAGE)
+                    .putExtra("com.goblinengine.bridge.VERSION", 1)
+                    .putExtra("title", title.take(512)).putExtra("author", author.take(512)).putExtra("isbn", isbn.take(128)))
+                ""
+            }.getOrElse { "Cannot find matches. Update GoblinReader to alpha.11 or later. " + (it.message ?: "") }
+        }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Find in GoblinReader") }
         OutlinedButton(onClick = { picker.launch(arrayOf("application/epub+zip", "application/octet-stream")) },
             enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Linking…" else if (linked == null) "Link EPUB" else "Change linked EPUB") }
         if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
