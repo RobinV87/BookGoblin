@@ -118,6 +118,7 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
         }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Find in GoblinReader") }
         OutlinedButton(onClick = { picker.launch(arrayOf("application/epub+zip", "application/octet-stream")) },
             enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Linking…" else if (linked == null) "Link EPUB" else "Change linked EPUB") }
+        linked?.let { ReaderSessionPanel(it) }
         if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -172,3 +173,61 @@ internal fun ReaderProgressSync(book: Book, onProgress: (Int, String) -> Unit): 
     }
     return fraction
 }
+
+@Composable
+private fun ReaderSessionPanel(id: String) {
+    val context = LocalContext.current
+    var rows by remember(id) { mutableStateOf<List<ReaderSession>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+    DisposableEffect(context, id) {
+        var job: kotlinx.coroutines.Job? = null
+        fun refresh() {
+            job?.cancel()
+            job = scope.launch {
+                rows = withContext(Dispatchers.IO) {
+                    if (!ReaderBridge.validId(id) || !ReaderBridge.trusted(context)) return@withContext emptyList()
+                    runCatching {
+                        val result = context.contentResolver.call(android.net.Uri.parse("content://online.goblin.reader.progress"), "sessions.v1", id, null)
+                        if (result?.getString("fileId") != id) return@runCatching emptyList()
+                        val raw = result.getString("sessions").orEmpty()
+                        if (raw.length > 200000) return@runCatching emptyList()
+                        val array = org.json.JSONArray(raw)
+                        (0 until minOf(array.length(), 500)).mapNotNull { i ->
+                            val row = array.optJSONObject(i) ?: return@mapNotNull null
+                            val key = row.optString("id")
+                            val seconds = row.optLong("seconds", -1)
+                            val started = row.optLong("started", -1)
+                            val delta = row.optDouble("delta")
+                            if (key.length != 36 || seconds !in 1L..86400L || started <= 0 || !delta.isFinite() || delta !in 0.0..1.0) null
+                            else ReaderSession(key, started, seconds, delta)
+                        }.distinctBy { it.id }.sortedByDescending { it.started }
+                    }.getOrDefault(emptyList())
+                }
+            }
+        }
+        val owner = context as? androidx.lifecycle.LifecycleOwner
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) refresh()
+        }
+        owner?.lifecycle?.addObserver(observer)
+        refresh()
+        onDispose { job?.cancel(); owner?.lifecycle?.removeObserver(observer) }
+    }
+    if (rows.isNotEmpty()) {
+        val seconds = rows.sumOf { it.seconds }
+        val delta = rows.sumOf { it.delta }
+        val today = java.time.LocalDate.now()
+        fun day(row: ReaderSession) = java.time.Instant.ofEpochMilli(row.started).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        val days = rows.map { day(it) }.toSet()
+        var streak = 0
+        var date = if (today in days) today else today.minusDays(1)
+        while (date in days) { streak++; date = date.minusDays(1) }
+        val todaySeconds = rows.filter { day(it) == today }.sumOf { it.seconds }
+        Text("Reading sessions", style = MaterialTheme.typography.titleSmall)
+        Text("${seconds / 60} min active · ${rows.size} sessions · ${streak} day book streak")
+        Text("Today: ${todaySeconds / 60} / 20 min (book goal)")
+        if (delta > 0) Text("Estimated pace: ${(delta * 100 * 3600 / seconds).toInt()}% of book/hour")
+        rows.take(5).forEach { Text("${day(it)} · ${it.seconds / 60}m ${it.seconds % 60}s", style = MaterialTheme.typography.bodySmall) }
+    }
+}
+private data class ReaderSession(val id: String, val started: Long, val seconds: Long, val delta: Double)
