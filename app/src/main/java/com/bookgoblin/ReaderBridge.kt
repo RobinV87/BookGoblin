@@ -118,7 +118,7 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
         }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Find in GoblinReader") }
         OutlinedButton(onClick = { picker.launch(arrayOf("application/epub+zip", "application/octet-stream")) },
             enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Linking…" else if (linked == null) "Link EPUB" else "Change linked EPUB") }
-        linked?.let { ReaderSessionPanel(it) }
+        ReaderSessionPanel(bookId, linked)
         if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -175,9 +175,9 @@ internal fun ReaderProgressSync(book: Book, onProgress: (Int, String) -> Unit): 
 }
 
 @Composable
-private fun ReaderSessionPanel(id: String) {
+private fun ReaderSessionPanel(bookId: String, id: String?) {
     val context = LocalContext.current
-    var rows by remember(id) { mutableStateOf<List<ReaderSession>>(emptyList()) }
+    var rows by remember(bookId, id) { mutableStateOf<List<ReaderSession>>(emptyList()) }
     val scope = rememberCoroutineScope()
     DisposableEffect(context, id) {
         var job: kotlinx.coroutines.Job? = null
@@ -185,8 +185,9 @@ private fun ReaderSessionPanel(id: String) {
             job?.cancel()
             job = scope.launch {
                 rows = withContext(Dispatchers.IO) {
-                    if (!ReaderBridge.validId(id) || !ReaderBridge.trusted(context)) return@withContext emptyList()
-                    runCatching {
+                    val archive = ReadingHistory(context)
+                    if (id == null || !ReaderBridge.validId(id) || !ReaderBridge.trusted(context)) return@withContext archive.forBook(bookId)
+                    val incoming = runCatching {
                         val result = context.contentResolver.call(android.net.Uri.parse("content://online.goblin.reader.progress"), "sessions.v1", id, null)
                         if (result?.getString("fileId") != id) return@runCatching emptyList()
                         val raw = result.getString("sessions").orEmpty()
@@ -202,6 +203,8 @@ private fun ReaderSessionPanel(id: String) {
                             else ReaderSession(key, started, seconds, delta)
                         }.distinctBy { it.id }.sortedByDescending { it.started }
                     }.getOrDefault(emptyList())
+                    archive.merge(bookId, incoming)
+                    archive.forBook(bookId)
                 }
             }
         }
@@ -213,6 +216,7 @@ private fun ReaderSessionPanel(id: String) {
         refresh()
         onDispose { job?.cancel(); owner?.lifecycle?.removeObserver(observer) }
     }
+    ReadingHistoryDashboard(rows, bookId, id)
     if (rows.isNotEmpty()) {
         val seconds = rows.sumOf { it.seconds }
         val delta = rows.sumOf { it.delta }
@@ -225,9 +229,9 @@ private fun ReaderSessionPanel(id: String) {
         val todaySeconds = rows.filter { day(it) == today }.sumOf { it.seconds }
         Text("Reading sessions", style = MaterialTheme.typography.titleSmall)
         Text("${seconds / 60} min active · ${rows.size} sessions · ${streak} day book streak")
-        Text("Today: ${todaySeconds / 60} / 20 min (book goal)")
+        Text("Today for this book: ${todaySeconds / 60} min")
         if (delta > 0) Text("Estimated pace: ${(delta * 100 * 3600 / seconds).toInt()}% of book/hour")
         rows.take(5).forEach { Text("${day(it)} · ${it.seconds / 60}m ${it.seconds % 60}s", style = MaterialTheme.typography.bodySmall) }
     }
 }
-private data class ReaderSession(val id: String, val started: Long, val seconds: Long, val delta: Double)
+internal data class ReaderSession(val id: String, val started: Long, val seconds: Long, val delta: Double)
