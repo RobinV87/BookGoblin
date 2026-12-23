@@ -80,7 +80,7 @@ internal fun BookDetailScreen(
                     }
                 }
             }
-            if (book.type != "Audiobook" && !book.wanted) item { ReaderLinkPanel(book.id, book.title, book.author, book.isbn) }
+            if (book.type != "Audiobook" && !book.wanted) item { ReaderLinkPanel(book.id, book.title, book.author, book.isbn, book.total) }
             item {
                 TabRow(selectedTabIndex = tab, containerColor = Background, contentColor = Orange) {
                     listOf("Overview", "Journal", "History").forEachIndexed { index, label -> Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) }) }
