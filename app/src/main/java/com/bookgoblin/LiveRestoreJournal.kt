@@ -25,6 +25,7 @@ internal object LiveRestoreJournal {
         val f = file(context)
         return f.exists() || File(f.path + ".bak").exists()
     }
+    @Synchronized fun hasPending(context: Context): Boolean = pending(context)
     @Synchronized fun recover(context: Context, prefs: SharedPreferences, save: (List<Book>) -> Unit) {
         if (!pending(context)) return
         val f = file(context)
