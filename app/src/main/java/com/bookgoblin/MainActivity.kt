@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import java.io.File
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -48,12 +49,19 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 class MainActivity : ComponentActivity() {
+    private var syncUiEntered = false
+    override fun onDestroy() {
+        super.onDestroy()
+        if (syncUiEntered) { synchronized(LiveRestoreJournal) { BookSyncUi.active-- }; syncUiEntered = false }
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        synchronized(LiveRestoreJournal) { BookSyncUi.active++; syncUiEntered = true }
         initializeBookNetwork(applicationContext)
         val prefs = getSharedPreferences("bookgoblin", MODE_PRIVATE)
         val repository = BookRepository(applicationContext, prefs)
         val initial = try { LiveRestoreJournal.recover(applicationContext, prefs, repository::save); repository.load() } catch (_: Exception) { null }
+        if (initial != null) lifecycleScope.launch(Dispatchers.IO) { queueSync(applicationContext) }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Orange, onPrimary = Background, primaryContainer = Color(0xFF39200F), onPrimaryContainer = Color(0xFFFFB570), secondary = Orange, onSecondary = Background, secondaryContainer = Color(0xFF39200F), onSecondaryContainer = Color(0xFFFFB570), tertiary = Orange, onTertiary = Background, tertiaryContainer = Color(0xFF39200F), onTertiaryContainer = Color(0xFFFFB570), background = Background, onBackground = Color.White, surface = Panel, onSurface = Color.White, surfaceVariant = Color(0xFF303030), onSurfaceVariant = Muted, outline = Color(0xFF88817A), outlineVariant = Color(0xFF44403C)), shapes = Shapes(extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(20.dp))) {
                 if (initial == null) {
@@ -68,3 +76,5 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+
+internal object BookSyncUi { var active = 0 }

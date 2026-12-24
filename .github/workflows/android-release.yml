@@ -152,7 +152,13 @@ jobs:
         run: ./gradlew --no-daemon -PgoblinEnginePilot=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
       - name: Build signed release
         if: "!inputs.engine_verification && !inputs.tester_zip"
-        run: ./gradlew --build-cache --profile "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
+        env:
+          GOBLINENGINE_USER: RobinV87
+          GOBLINENGINE_TOKEN: ${{ secrets.GOBLINENGINE_TOKEN }}
+        run: |
+          test -n "$GOBLINENGINE_TOKEN" || { echo "::error::Missing GoblinEngine package access"; exit 1; }
+          ./gradlew --no-daemon -PgoblinSyncEnabled=true :app:testDebugUnitTest :app:lintDebug
+          ./gradlew --build-cache --profile -PgoblinSyncEnabled=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
       - name: Verify package and installed certificate continuity
         env:
           GH_TOKEN: ${{ github.token }}

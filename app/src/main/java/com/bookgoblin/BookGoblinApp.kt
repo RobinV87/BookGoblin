@@ -7,7 +7,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 
 /** A single shared loader keeps book covers available between screens and app launches. */
-class BookGoblinApp : Application(), ImageLoaderFactory {
+class BookGoblinApp : BookSyncApplication(), ImageLoaderFactory {
     override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
         .memoryCache { MemoryCache.Builder(this).maxSizePercent(0.20).build() }
         .diskCache {
