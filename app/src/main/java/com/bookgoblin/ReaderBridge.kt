@@ -55,17 +55,18 @@ internal object ReaderBridge {
             else result.getDouble("fraction").takeIf { it.isFinite() && it in 0.0..1.0 }
         }.getOrNull()
     }
-    fun open(context: Context, id: String) {
+    fun open(context: Context, id: String, editionPages: Int = 0) {
         require(validId(id))
         check(trusted(context)) { "Official GoblinReader is not installed or its signature differs." }
         context.startActivity(Intent("com.goblinengine.bridge.OPEN_BOOK").setPackage(PACKAGE)
             .putExtra("com.goblinengine.bridge.VERSION", 1)
-            .putExtra("com.goblinengine.bridge.FILE_ID", id))
+            .putExtra("com.goblinengine.bridge.FILE_ID", id)
+            .apply { if (editionPages in 1..100000) putExtra("com.goblinengine.bridge.EDITION_PAGES", editionPages) })
     }
 }
 
 @Composable
-internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn: String) {
+internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn: String, editionPages: Int = 0) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("reader_links", Context.MODE_PRIVATE) }
     var linked by remember(bookId) { mutableStateOf(prefs.getString(bookId, null)) }
@@ -102,7 +103,7 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
         Text("GoblinReader", style = MaterialTheme.typography.titleSmall)
         if (linked != null) {
             Button(onClick = {
-                status = runCatching { ReaderBridge.open(context, linked.orEmpty()); "" }
+                status = runCatching { ReaderBridge.open(context, linked.orEmpty(), editionPages); "" }
                     .getOrElse { it.message ?: "Unable to open GoblinReader" }
             }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Open in GoblinReader") }
             TextButton(onClick = { prefs.edit().remove(bookId).apply(); linked = null; status = "" }, enabled = !busy) { Text("Remove reader link") }
