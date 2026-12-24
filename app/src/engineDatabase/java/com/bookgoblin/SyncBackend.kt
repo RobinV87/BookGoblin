@@ -10,7 +10,6 @@ import com.goblinengine.sync.SnapshotEnvelope
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 
 /** Engine builds only. The existing Application inherits this base; ordinary
  * public/debug builds use the matching no-engine implementation. */
@@ -46,6 +45,7 @@ internal class BookSyncAdapter(private val context: Context) : SyncAdapter {
     }
 
     override fun mergeSnapshot(snapshot: ByteArray) = synchronized(LiveRestoreJournal) {
+        check(BookSyncUi.active == 0) { "Close the library before recovering" }
         check(!LiveRestoreJournal.hasPending(context))
         val incoming = parseBackupBytes(snapshot)
         val before = raw()
