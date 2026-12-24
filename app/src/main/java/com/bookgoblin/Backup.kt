@@ -48,7 +48,7 @@ internal fun makeBackup(context: Context, raw: String): ByteArray {
     }
     val prefs = context.getSharedPreferences("bookgoblin", Context.MODE_PRIVATE)
     val settings = JSONObject()
-        .put("favoriteAuthors", JSONArray(prefs.getStringSet("favoriteAuthors", emptySet())?.toList() ?: emptyList<String>()))
+        .put("favoriteAuthors", JSONArray(prefs.getStringSet("favoriteAuthors", emptySet()).orEmpty().sorted()))
         .put("analyticsPageGoal", prefs.getInt("analyticsPageGoal", 20))
         .put("analyticsMinuteGoal", prefs.getInt("analyticsMinuteGoal", 30))
     val data = JSONObject().put("format", "BookGoblin backup").put("version", 2).put("books", books).put("settings", settings).toString().toByteArray(Charsets.UTF_8)
