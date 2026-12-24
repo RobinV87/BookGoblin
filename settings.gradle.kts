@@ -1,7 +1,7 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories {
     google(); mavenCentral()
-    if (providers.gradleProperty("goblinEnginePilot").orNull == "true") {
+    if (providers.gradleProperty("goblinEnginePilot").orNull == "true" || providers.gradleProperty("goblinSyncEnabled").orNull == "true") {
         exclusiveContent {
             forRepository {
                 maven {
