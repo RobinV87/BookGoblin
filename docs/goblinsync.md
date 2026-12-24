@@ -13,3 +13,7 @@ This is an experimental recovery and non-conflicting merge pilot, not transparen
 ## Verification
 
 Run the existing authenticated engine pilot or Publish BookGoblin Update in verification-only mode on main after the engine package is published. Verify the signed candidate preserves existing app data; back up a small library, restore to a fresh installation with the same vault credentials, compare IDs, wishlist, notes/history and covers. Test a conflict, offline retry and process restart. Do not clear the only copy of a real library to test recovery.
+
+## S4 — Optional Google Drive vault
+
+The engine alpha.3 adds a separate Google Drive vault entry in the same GoblinSync settings screen. It is optional and does not change server credentials, checkpoints or automatic server schedules. Authorize the registered Android app with your Google test account and limited drive.file scope, confirm the displayed account, and use Back up or select an exact archive to Recover. Keep the 43-character recovery key offline; it is not saved in Drive. Manual immutable-by-engine encrypted archives only, not automatic Drive sync. The same snapshot content, 32 MiB cap, merge restrictions and exclusions above apply. Keep independent backups. Test signed in-place upgrade, account authorization, wrong-key rejection, and a disposable reinstall/recovery before relying on this provider. See https://github.com/RobinV87/GoblinEngine/blob/main/docs/goblinsync-drive.md for OAuth and known limitations.
