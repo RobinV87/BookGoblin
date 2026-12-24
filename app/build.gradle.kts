@@ -7,6 +7,7 @@ val buildNumber = providers.gradleProperty("bookGoblinBuildNumber").map(String::
 val updateKey = providers.environmentVariable("BOOKGOBLIN_UPDATE_KEYSTORE")
 val releaseName = providers.gradleProperty("bookGoblinVersionName").orElse("0.1")
 val releaseStore = providers.environmentVariable("BOOKGOBLIN_RELEASE_KEYSTORE")
+val syncEnabled = providers.gradleProperty("goblinSyncEnabled").orNull == "true" || providers.gradleProperty("goblinEnginePilot").orNull == "true"
 val isolatedPilot = providers.gradleProperty("goblinIsolatedPilot").orNull == "true"
 require(!isolatedPilot || providers.gradleProperty("goblinEnginePilot").orNull == "true")
 android {
@@ -35,8 +36,8 @@ android {
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
+    if (syncEnabled) implementation("com.goblinengine:goblinengine-android:0.4.0-alpha.2")
     if (providers.gradleProperty("goblinEnginePilot").orNull == "true") {
-        implementation("com.goblinengine:goblinengine-android:0.4.0-alpha.2")
         androidTestImplementation("androidx.test:runner:1.6.2")
         androidTestImplementation("androidx.test.ext:junit:1.2.1")
         androidTestImplementation("androidx.test:core:1.6.1")
@@ -61,3 +62,6 @@ if (providers.gradleProperty("goblinEnginePilot").orNull == "true") {
 android.sourceSets.getByName("main").java.srcDir(
     if (providers.gradleProperty("goblinEnginePilot").orNull == "true") "src/engineDatabase/java" else "src/legacyDatabase/java"
 )
+
+android.sourceSets.getByName("main").java.srcDir(if (syncEnabled) "src/engineSync/java" else "src/legacySync/java")
+if (syncEnabled) android.sourceSets.getByName("test").java.srcDir("src/engineSyncTest/kotlin")
