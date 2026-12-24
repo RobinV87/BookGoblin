@@ -47,6 +47,7 @@ internal class BookSyncAdapter(private val context: Context) : SyncAdapter {
     override fun mergeSnapshot(snapshot: ByteArray) = synchronized(LiveRestoreJournal) {
         check(BookSyncUi.active == 0) { "Close the library before recovering" }
         check(!LiveRestoreJournal.hasPending(context))
+        require(snapshot.size in 1..SnapshotEnvelope.MAX_PLAINTEXT)
         val incoming = parseBackupBytes(snapshot)
         val before = raw()
         // Compare portable representations so identical covers on different
@@ -108,6 +109,7 @@ internal object BookSyncMerge {
         val incoming = remote.getJSONArray("favoriteAuthors")
         val authors = ((local["favoriteAuthors"] as? Set<*>)?.filterIsInstance<String>().orEmpty() +
             (0 until incoming.length()).map { incoming.getString(it) }).distinct().sorted()
+        require(authors.size <= 10000) { "Too many favourite authors in merged library" }
         return JSONObject().put("favoriteAuthors", JSONArray(authors))
             .put("analyticsPageGoal", local["analyticsPageGoal"] as? Int ?: remote.getInt("analyticsPageGoal"))
             .put("analyticsMinuteGoal", local["analyticsMinuteGoal"] as? Int ?: remote.getInt("analyticsMinuteGoal"))
