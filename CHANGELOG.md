@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Optional Google Drive vault: manually upload encrypted snapshots and recover a selected archive using your offline recovery key. Requires Google authorization; existing self-hosted vault remains independent.
+
 - Experimental GoblinSync: opt-in encrypted vault backup and explicit non-conflicting recovery, without switching the production database backend.
 
 ### Improvements
