@@ -24,12 +24,13 @@ internal fun BookDetailScreen(
     book: Book, favoriteAuthor: Boolean, metadataBusy: Boolean, metadataStatus: String,
     onBack: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit,
     onAuthor: () -> Unit, onFavoriteAuthor: () -> Unit, onSeries: () -> Unit,
-    onRefresh: () -> Unit, onJournal: () -> Unit, onProgress: (Int, String) -> Unit
+    onRefresh: () -> Unit, onJournal: () -> Unit, onCodexSave: (String, String) -> Unit, onProgress: (Int, String) -> Unit
 ) {
     var tab by remember(book.id) { mutableIntStateOf(0) }
     var expanded by remember(book.id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var progressDialog by remember(book.id) { mutableStateOf(false) }
+    var codexOpen by remember(book.id) { mutableStateOf(false) }
     val readerFraction = if (book.type != "Audiobook" && !book.wanted) ReaderProgressSync(book, onProgress) else null
     val unit = if (book.type == "Audiobook") "minutes" else "pages"
     val fraction = if (book.total > 0) (book.progress.toFloat() / book.total).coerceIn(0f,1f) else 0f
@@ -81,6 +82,9 @@ internal fun BookDetailScreen(
                 }
             }
             if (book.type != "Audiobook" && !book.wanted) item { ReaderLinkPanel(book.id, book.title, book.author, book.isbn, book.total) }
+            item {
+                OutlinedButton(onClick = { codexOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Living Codex · manual journal") }
+            }
             item {
                 TabRow(selectedTabIndex = tab, containerColor = Background, contentColor = Orange) {
                     listOf("Overview", "Journal", "History").forEachIndexed { index, label -> Tab(selected = tab == index, onClick = { tab = index }, text = { Text(label) }) }
@@ -143,6 +147,7 @@ internal fun BookDetailScreen(
             }
         }
     }
+    if (codexOpen) BookWorldDialog(book, onClose = { codexOpen = false }, onSave = onCodexSave)
     if (progressDialog) QuickProgressDialog(book, onDismiss = { progressDialog = false }, onSave = { value, status -> onProgress(value, status); progressDialog = false })
 }
 
