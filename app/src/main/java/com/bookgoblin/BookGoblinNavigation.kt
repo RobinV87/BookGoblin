@@ -119,7 +119,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
         if(duplicate != null && books.none { it.id == b.id }) { val next=books.map { if(it.id==duplicate.id)it.copy(ownedFormats=it.ownedFormats+b.ownedFormats,isbn=it.isbn.ifBlank{b.isbn}) else it };persist(next);books=next;selected=duplicate.id;screen="Detail";return }
         val previous = books.find { it.id == b.id }
         val delta = if (previous != null && previous.type == b.type) b.progress - previous.progress else 0
-        val preserved = if (previous != null) b.copy(journal = previous.journal, appraisalCents = previous.appraisalCents) else b
+        val preserved = if (previous != null) b.copy(journal = previous.journal, appraisalCents = previous.appraisalCents, codex = previous.codex) else b
         val updated = if (delta > 0) preserved.copy(history = preserved.history + ReadingEntry(LocalDate.now().toString(), delta, if (b.type == "Audiobook") "minutes" else "pages")) else preserved
         val next = if (previous != null) books.map { if (it.id == b.id) updated else it } else books + updated
         persist(next); books = next; selected = b.id; screen = "Detail"
@@ -330,6 +330,14 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                         }
                         },
                         onJournal = { journalBook = book.id; screen = "Journal" },
+                        onCodexSave = { expected, raw ->
+                            val current = requireNotNull(books.find { it.id == book.id })
+                            check(current.codex == expected) { "Codex changed; reopen the editor" }
+                            check(BookWorld.edition(current) == BookWorld.edition(book) && current.progress == book.progress) { "Reading scope changed" }
+                            BookWorld.decode(current.id, raw)
+                            val next = books.map { if (it.id == current.id) it.copy(codex = raw) else it }
+                            persist(next); books = next
+                        },
                         onProgress = { value, status ->
                             books.find { it.id == book.id }?.let { current ->
                                 wishlistMode = false
@@ -340,7 +348,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                     if (confirmDelete) AlertDialog(
                         onDismissRequest = { confirmDelete = false },
                         title = { Text("Delete this book?") },
-                        text = { Text("This removes it from your library, including reading history and journal entries.") },
+                        text = { Text("This removes it from your library, including reading history, journal entries and the manual Living Codex.") },
                         confirmButton = { TextButton(onClick = {
                             val next = books.filterNot { it.id == book.id }
                             persist(next); books = next; confirmDelete = false; selected = null; screen = "Library"
