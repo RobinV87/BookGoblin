@@ -23,8 +23,8 @@ internal fun BookWorldDialog(book: Book, onClose: () -> Unit, onSave: (String, S
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf("Overview") }
     var category by remember { mutableStateOf<String?>(null) }
-    var edit by remember { mutableStateOf<WorldEdit?>(null) }
-    var remove by remember { mutableStateOf<WorldRecord?>(null) }
+    var edit by remember(book.id, BookWorld.edition(book), book.progress) { mutableStateOf<WorldEdit?>(null) }
+    var remove by remember(book.id, BookWorld.edition(book), book.progress) { mutableStateOf<WorldRecord?>(null) }
     var error by remember { mutableStateOf("") }
     val parsed = remember(book.id, book.codex) { runCatching { BookWorld.decode(book.id, book.codex) } }
     val rows = parsed.getOrNull().orEmpty()
@@ -33,7 +33,7 @@ internal fun BookWorldDialog(book: Book, onClose: () -> Unit, onSave: (String, S
     val byId = entries.associateBy { it.id }
     val notes = visible.filter { it.kind in J.kinds }.sortedByDescending { it.modified }
     val links = visible.filter { it.kind == J.RELATIONSHIP }.sortedByDescending { it.modified }
-    val profile = byId[selected]
+    val profile = selected?.let { byId[it] }
     val unit = if (book.type == "Audiobook") "minute" else "page"
     fun matches(vararg values: String) = query.isBlank() || values.any { it.contains(query.trim(), true) }
     fun save(raw: String) {
@@ -153,7 +153,7 @@ internal fun BookWorldDialog(book: Book, onClose: () -> Unit, onSave: (String, S
         text = { Text("This may reveal later notes or records from a different edition. New or edited records in this mode stay hidden by the shield.") },
         confirmButton = { TextButton(onClick = { reveal = true; confirmReveal = false }) { Text("Reveal") } },
         dismissButton = { TextButton(onClick = { confirmReveal = false }) { Text("Cancel") } })
-    edit?.let { request ->
+    edit?.takeIf { request -> (request.old == null || request.old in visible) && (request.owner == null || byId.containsKey(request.owner)) }?.let { request ->
         // Reset the editor on a scope change. Hidden endpoints cannot be saved.
         key(request, book.progress, BookWorld.edition(book), reveal) {
             WorldRecordEditor(request, entries, onClose = { edit = null }) { kind, value, label, target ->
@@ -164,7 +164,7 @@ internal fun BookWorldDialog(book: Book, onClose: () -> Unit, onSave: (String, S
             }
         }
     }
-    remove?.let { row ->
+    remove?.takeIf { it in visible }?.let { row ->
         AlertDialog(onDismissRequest = { remove = null }, title = { Text("Delete record?") },
             text = { Text("This removes only the selected record, not its connected entries.") },
             confirmButton = { TextButton(onClick = {
