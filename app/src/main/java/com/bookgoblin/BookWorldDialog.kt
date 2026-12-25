@@ -12,7 +12,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.goblinengine.journal.JournalRules as J
 
-private val categories = listOf("Character", "Location", "Faction", "Organisation", "Object", "Species", "Concept", "Other")
+private val codexEntityCategories = listOf("Character", "Location", "Faction", "Organisation", "Object", "Species", "Concept", "Other")
 private data class WorldEdit(val kind: String, val owner: String? = null, val old: WorldRecord? = null)
 
 @Composable
@@ -188,7 +188,7 @@ private fun WorldRecordEditor(request: WorldEdit, entries: List<WorldRecord>, on
                 if (request.kind in J.kinds && request.old == null) J.kinds.forEach { (k, name) ->
                     FilterChip(selected = kind == k, onClick = { kind = k; label = "" }, label = { Text(name) })
                 }
-                if (kind == J.ENTITY) categories.forEach { name ->
+                if (kind == J.ENTITY) codexEntityCategories.forEach { name ->
                     FilterChip(selected = label == name, onClick = { label = name }, label = { Text(name) })
                 }
                 if (kind in listOf(J.ENTITY, J.ATTRIBUTE, J.RELATIONSHIP)) OutlinedTextField(label, { label = it.take(J.MAX_LABEL) },
