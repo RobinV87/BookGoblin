@@ -55,6 +55,13 @@ internal object ReaderBridge {
             else result.getDouble("fraction").takeIf { it.isFinite() && it in 0.0..1.0 }
         }.getOrNull()
     }
+    fun openCodex(context: Context, id: String) {
+        require(validId(id))
+        check(trusted(context)) { "Official GoblinReader is not installed or its signature differs." }
+        context.startActivity(Intent("com.goblinengine.bridge.OPEN_CODEX").setPackage(PACKAGE)
+            .putExtra("com.goblinengine.bridge.VERSION", 1)
+            .putExtra("com.goblinengine.bridge.FILE_ID", id))
+    }
     fun open(context: Context, id: String, editionPages: Int = 0) {
         require(validId(id))
         check(trusted(context)) { "Official GoblinReader is not installed or its signature differs." }
@@ -106,6 +113,10 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
                 status = runCatching { ReaderBridge.open(context, linked.orEmpty(), editionPages); "" }
                     .getOrElse { it.message ?: "Unable to open GoblinReader" }
             }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Open in GoblinReader") }
+            OutlinedButton(onClick = {
+                status = runCatching { ReaderBridge.openCodex(context, linked.orEmpty()); "" }
+                    .getOrElse { "Linked Codex requires a compatible GoblinReader update. You can still open the book normally." }
+            }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Open linked Living Codex") }
             TextButton(onClick = { prefs.edit().remove(bookId).apply(); linked = null; status = "" }, enabled = !busy) { Text("Remove reader link") }
         }
         OutlinedButton(onClick = {
