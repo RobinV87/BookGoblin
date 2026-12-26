@@ -87,7 +87,7 @@ jobs:
       - name: Upload unsigned release candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: bookgoblin-unsigned-release
+          name: bookgoblin-unsigned-release-${{ github.run_attempt }}
           path: ${{ runner.temp }}/candidate/
           if-no-files-found: error
           retention-days: 30
@@ -95,7 +95,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: release-candidate-diagnostics
+          name: release-candidate-diagnostics-${{ github.run_attempt }}
           path: |
             build/reports/profile/
             app/build/reports/
