@@ -46,7 +46,7 @@ jobs:
     needs: validate
     environment: goblinengine
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: ${{ (inputs.engine_verification || inputs.tester_zip) && 90 || 15 }}
     permissions:
       contents: write
       actions: read
@@ -57,6 +57,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        if: inputs.engine_verification || inputs.tester_zip
         with:
           cache-read-only: true
       - name: Require successful CI for exact release commit
@@ -67,7 +68,19 @@ jobs:
         run: |
           set -euo pipefail
           gh api --method GET "repos/$GH_REPO/actions/workflows/android.yml/runs" -f head_sha="$GITHUB_SHA" -f branch=main -f per_page=100 > "$RUNNER_TEMP/ci-runs.json"
-          python3 -c 'import json,sys; runs=json.load(open(sys.argv[1]))["workflow_runs"]; assert any(r["head_sha"]==sys.argv[2] and r["conclusion"]=="success" and r["event"] in ("push","workflow_dispatch") and r["head_branch"]=="main" for r in runs), "Exact commit must pass main CI before release"' "$RUNNER_TEMP/ci-runs.json" "$GITHUB_SHA"
+          run_info=$(python3 - "$RUNNER_TEMP/ci-runs.json" "$GITHUB_SHA" <<'PY'
+          import json, sys
+          runs = json.load(open(sys.argv[1]))["workflow_runs"]
+          eligible = [r for r in runs if r["head_sha"] == sys.argv[2] and r["conclusion"] == "success" and r["event"] in ("push", "workflow_dispatch") and r["head_branch"] == "main"]
+          if not eligible:
+              raise SystemExit("Exact commit must pass main CI before release")
+          run = max(eligible, key=lambda r: (r["updated_at"], r["id"]))
+          print(run["id"], run["run_attempt"])
+          PY
+          )
+          read -r run_id run_attempt <<< "$run_info"
+          echo "CANDIDATE_RUN_ID=$run_id" >> "$GITHUB_ENV"
+          echo "CANDIDATE_RUN_ATTEMPT=$run_attempt" >> "$GITHUB_ENV"
       - name: Validate release version
         env:
           TAG_NAME: ${{ github.ref_name }}
@@ -150,15 +163,31 @@ jobs:
           GOBLINENGINE_USER: RobinV87
           GOBLINENGINE_TOKEN: ${{ secrets.GOBLINENGINE_TOKEN }}
         run: ./gradlew --no-daemon -PgoblinEnginePilot=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
-      - name: Build signed release
+      - name: Retrieve exact CI release candidate
         if: "!inputs.engine_verification && !inputs.tester_zip"
         env:
-          GOBLINENGINE_USER: RobinV87
-          GOBLINENGINE_TOKEN: ${{ secrets.GOBLINENGINE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          test -n "$GOBLINENGINE_TOKEN" || { echo "::error::Missing GoblinEngine package access"; exit 1; }
-          ./gradlew --no-daemon -PgoblinSyncEnabled=true :app:testDebugUnitTest :app:lintDebug
-          ./gradlew --build-cache --profile -PgoblinSyncEnabled=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
+          set -euo pipefail
+          candidate="$RUNNER_TEMP/unsigned-candidate"
+          mkdir -p "$candidate"
+          gh run download "$CANDIDATE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "bookgoblin-unsigned-release-$CANDIDATE_RUN_ATTEMPT" --dir "$candidate" || { echo "::error::Unsigned candidate missing or expired; rerun Automatic Code Testing on main for this commit."; exit 1; }
+          cd "$candidate"
+          test "$(cat commit.txt)" = "$GITHUB_SHA" || { echo "::error::Candidate commit mismatch"; exit 1; }
+          test "$(cat version.txt)" = "$BUILD_CODE" || { echo "::error::Candidate version is stale or does not match the tag. Rerun main CI if needed; never relabel an APK."; exit 1; }
+          sha256sum --check candidate.sha256
+      - name: Align and sign prebuilt APK
+        if: "!inputs.engine_verification && !inputs.tester_zip"
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          candidate="$RUNNER_TEMP/unsigned-candidate/BookGoblin-unsigned.apk"
+          aligned="$RUNNER_TEMP/BookGoblin-aligned.apk"
+          apk=app/build/outputs/apk/release/app-release.apk
+          mkdir -p "$(dirname "$apk")"
+          "$tools/zipalign" -P 16 -f 4 "$candidate" "$aligned"
+          "$tools/apksigner" sign --ks "$BOOKGOBLIN_RELEASE_KEYSTORE" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk" "$aligned"
+          "$tools/zipalign" -c -P 16 4 "$apk"
       - name: Verify package and installed certificate continuity
         env:
           GH_TOKEN: ${{ github.token }}

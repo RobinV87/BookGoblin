@@ -7,6 +7,8 @@ val buildNumber = providers.gradleProperty("bookGoblinBuildNumber").map(String::
 val updateKey = providers.environmentVariable("BOOKGOBLIN_UPDATE_KEYSTORE")
 val releaseName = providers.gradleProperty("bookGoblinVersionName").orElse("0.1")
 val releaseStore = providers.environmentVariable("BOOKGOBLIN_RELEASE_KEYSTORE")
+val unsignedCandidate = providers.gradleProperty("bookGoblinUnsignedCandidate").orNull == "true"
+require(!unsignedCandidate || !releaseStore.isPresent) { "Unsigned CI candidate must not receive the production signing key" }
 val syncEnabled = providers.gradleProperty("goblinSyncEnabled").orNull == "true" || providers.gradleProperty("goblinEnginePilot").orNull == "true"
 val isolatedPilot = providers.gradleProperty("goblinIsolatedPilot").orNull == "true"
 require(!isolatedPilot || providers.gradleProperty("goblinEnginePilot").orNull == "true")
@@ -29,7 +31,7 @@ android {
             keyPassword = signingConfigs.getByName("debug").keyPassword
         }
     }
-    buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("production"); isDebuggable = false } }
+    buildTypes { getByName("release") { signingConfig = if (unsignedCandidate) null else signingConfigs.getByName("production"); isDebuggable = false } }
     updateKey.orNull?.let { signingConfigs.getByName("debug").storeFile = file(it) }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
