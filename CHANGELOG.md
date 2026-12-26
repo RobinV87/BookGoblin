@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Shared Codex: open GoblinReader's approved cached knowledge without importing the EPUB into BookGoblin. Discover suggested entities separately from saved entries; reading scope and preview limits are visible. Requires GoblinReader beta.3 or later and official signed builds.
+
 - Living Codex: preview the spoiler-safe linked GoblinReader wiki inside BookGoblin, with searchable entries, notes and relationships. Requires the matching signed GoblinReader update; your manual journal stays independent.
 
 - Optional Google Drive vault: manually upload encrypted snapshots and recover a selected archive using your offline recovery key. Requires Google authorization; existing self-hosted vault remains independent.

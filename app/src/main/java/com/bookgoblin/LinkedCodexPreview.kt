@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import org.json.JSONObject
+import com.goblinengine.codex.CodexBridge
 
 /** Ephemeral UI data, never a portable backup or a source of print progress. */
 internal data class LinkedCodexItem(val heading: String, val category: String, val detail: String)
@@ -16,24 +17,27 @@ internal data class LinkedCodexPreview(
     val entries: List<LinkedCodexItem>,
     val notes: List<LinkedCodexItem>,
     val links: List<LinkedCodexItem>,
+    val suggestions: List<LinkedCodexItem> = emptyList(),
+    val scope: String = "",
+    val truncated: Boolean = false,
 ) {
     companion object {
-        const val ACTION = "com.goblinengine.bridge.PREVIEW_CODEX"
-        const val FILE_ID = "com.goblinengine.bridge.FILE_ID"
-        const val VERSION = "com.goblinengine.bridge.VERSION"
-        const val NONCE = "com.goblinengine.bridge.NONCE"
-        const val PAYLOAD = "com.goblinengine.bridge.CODEX_PREVIEW"
-        private const val MAX_BYTES = 192 * 1024
+        const val ACTION = CodexBridge.ACTION_PREVIEW
+        const val FILE_ID = CodexBridge.FILE_ID
+        const val VERSION = CodexBridge.EXTRA_VERSION
+        const val NONCE = CodexBridge.NONCE
+        const val PAYLOAD = CodexBridge.PAYLOAD
+        private const val MAX_BYTES = CodexBridge.MAX_BYTES
         fun decode(raw: String): LinkedCodexPreview {
             require(raw.toByteArray(Charsets.UTF_8).size <= MAX_BYTES)
             val root = JSONObject(raw)
             val version = root.get("version")
-            require(version is Number && version.toDouble() == 1.0)
+            require(version is Number && version.toDouble() == CodexBridge.VERSION.toDouble())
             fun field(obj: JSONObject, key: String, max: Int): String =
                 (obj.get(key) as? String ?: error("Invalid preview field")).also { require(it.length <= max) }
             fun rows(key: String, parse: (JSONObject) -> LinkedCodexItem): List<LinkedCodexItem> {
                 val array = root.getJSONArray(key)
-                require(array.length() <= 1500)
+                require(array.length() <= CodexBridge.MAX_ROWS)
                 return List(array.length()) { parse(array.getJSONObject(it)) }
             }
             val entries = rows("entries") { LinkedCodexItem(field(it, "name", 500), field(it, "category", 100), "") }
@@ -41,8 +45,14 @@ internal data class LinkedCodexPreview(
                 listOf(field(it, "label", 100), field(it, "text", 12000)).filter(String::isNotBlank).joinToString("\n")) }
             val links = rows("links") { LinkedCodexItem(field(it, "source", 500) + " → " + field(it, "target", 500),
                 field(it, "label", 100), field(it, "text", 12000)) }
-            require(entries.size + notes.size + links.size <= 1500)
-            return LinkedCodexPreview(entries, notes, links)
+            val suggestions = if (root.has("suggestions")) rows("suggestions") {
+                LinkedCodexItem(field(it, "name", 500), field(it, "category", 100), field(it, "detail", 1000))
+            } else emptyList()
+            val scope = if (root.has("scope")) field(root, "scope", 500) else ""
+            val truncated = if (root.has("truncated")) root.get("truncated") as? Boolean
+                ?: error("Invalid truncation field") else false
+            require(entries.size + notes.size + links.size + suggestions.size <= CodexBridge.MAX_ROWS)
+            return LinkedCodexPreview(entries, notes, links, suggestions, scope, truncated)
         }
     }
 }
@@ -51,16 +61,18 @@ internal data class LinkedCodexPreview(
 internal fun LinkedCodexPreviewDialog(preview: LinkedCodexPreview, onClose: () -> Unit, onEditInReader: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
-    val rows = when (tab) { 0 -> preview.entries; 1 -> preview.notes; else -> preview.links }
+    val rows = when (tab) { 0 -> preview.entries; 1 -> preview.notes; 2 -> preview.links; else -> preview.suggestions }
     val filtered = rows.filter { listOf(it.heading, it.category, it.detail).any { value -> value.contains(query.trim(), ignoreCase = true) } }
     Dialog(onDismissRequest = onClose) {
         Surface(shape = MaterialTheme.shapes.large) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Linked Living Codex", style = MaterialTheme.typography.titleLarge)
-                Text("Read-only preview from GoblinReader's approved spoiler-safe reading scope. Refresh to see changes. Manual print journal remains separate.",
-                    style = MaterialTheme.typography.bodySmall)
-                TabRow(selectedTabIndex = tab) {
-                    listOf("Entries", "Notes", "Links").forEachIndexed { index, label ->
+                Text("Read-only · GoblinReader's approved spoiler-safe cache", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (preview.scope.isNotBlank()) Text("Shield on · " + preview.scope, style = MaterialTheme.typography.bodySmall)
+                Text("Suggestions are generated from already revealed text, not saved journal entries. Your manual print journal stays separate.", style = MaterialTheme.typography.bodySmall)
+                if (preview.truncated) Text("This preview is limited in size. Open GoblinReader to see the rest.", style = MaterialTheme.typography.bodySmall)
+                ScrollableTabRow(selectedTabIndex = tab, edgePadding = 0.dp) {
+                    listOf("Entries", "Notes", "Links", "Discover").forEachIndexed { index, label ->
                         Tab(selected = index == tab, onClick = { tab = index }, text = { Text(label) })
                     }
                 }
