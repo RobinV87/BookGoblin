@@ -20,3 +20,13 @@ Standalone manual journals and linked Reader journals are explicitly separate in
 
 ## Acceptance
 Run standalone and Engine-enabled CI, then verify physical book creation, page backtracking, rename, relationships, whole-book reveal, Scriptorium retention, book metadata editing, local export and restore. Verify a linked EPUB opens the same Reader journal with its current spoiler shield, no link data returns to BookGoblin, missing/untrusted Reader fails safely, and normal Reader navigation is unaffected. No device acceptance claimed. Reader changes are a separate draft integration PR and are not part of the frozen Beta 1 release.
+
+
+## LC2A — linked native preview
+The new PREVIEW_CODEX v1 activity-result request uses the exact linked EPUB SHA-256, a per-request random nonce, reciprocal application signing-certificate checks, and explicit Reader confirmation. Reader builds the preview from the same spoiler-filtered personal wiki snapshot used by its UI, with whole-book reveal excluded. An unresolved reading position refuses export. The result is a bounded display projection (192 KiB UTF-8), not raw journal records: no source locators, boundary objects, excerpts, tombstones, hidden records, or background access. BookGoblin validates the Reader certificate, current linked ID, nonce, version and payload shape, then displays searchable Entries/Notes/Links without persisting the result. Closing or backgrounding the preview discards it. Editing opens Reader's canonical wiki.
+
+Reader release CI derives the reciprocal certificate pin from BookGoblin build 19, using the existing immutable reference APK checksum and apksigner. Missing pin in a debug build disables preview requests; never accept an arbitrary caller or derive a pin from caller-provided data. The separate Reader integration PR #75 must be reviewed and released as a new version, not overwrite beta.1.
+
+This slice does not merge manual print records or add write access, background synchronization, offline replicas, cross-device links or inferred EPUB-to-print mapping. Manual records and linked Reader data remain distinct. Next slice: explicitly mapped record transfer with destination boundary selection, identity/conflict preflight, attachment provenance and atomic import into existing journal storage. Never infer a cross-edition spoiler boundary from percentage alone.
+
+Acceptance: test both signed apps, cancellation, wrong package/signer/nonce, missing exact EPUB, backtracking and whole-book-only notes, hidden relationship endpoints, empty and oversized previews, normal navigation, unchanged manual journal and backup restore. CI and signed-device verification required.

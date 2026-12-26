@@ -80,6 +80,32 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
     var status by remember(bookId) { mutableStateOf("") }
     var busy by remember(bookId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var preview by remember(bookId, linked) { mutableStateOf<LinkedCodexPreview?>(null) }
+    var previewRequest by remember(bookId, linked) { mutableStateOf<Pair<String, String>?>(null) }
+    val previewLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val request = previewRequest
+        previewRequest = null
+        preview = null
+        if (result.resultCode == android.app.Activity.RESULT_OK && request != null) {
+            status = runCatching {
+                val data = requireNotNull(result.data)
+                check(ReaderBridge.trusted(context) && prefs.getString(bookId, null) == request.first)
+                check(data.getIntExtra(LinkedCodexPreview.VERSION, -1) == 1 &&
+                    data.getStringExtra(LinkedCodexPreview.FILE_ID) == request.first &&
+                    data.getStringExtra(LinkedCodexPreview.NONCE) == request.second)
+                preview = LinkedCodexPreview.decode(requireNotNull(data.getStringExtra(LinkedCodexPreview.PAYLOAD)))
+                ""
+            }.getOrElse { "Linked Codex preview was invalid or outdated." }
+        } else status = "No linked preview returned."
+    }
+    DisposableEffect(context, bookId, linked) {
+        val owner = context as? androidx.lifecycle.LifecycleOwner
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) preview = null
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose { owner?.lifecycle?.removeObserver(observer) }
+    }
     val matcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val id = result.data?.getStringExtra("com.goblinengine.bridge.FILE_ID").orEmpty()
         if (result.resultCode == android.app.Activity.RESULT_OK && ReaderBridge.validId(id) && ReaderBridge.trusted(context)) {
@@ -117,6 +143,23 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
                 status = runCatching { ReaderBridge.openCodex(context, linked.orEmpty()); "" }
                     .getOrElse { "Linked Codex requires a compatible GoblinReader update. You can still open the book normally." }
             }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Open linked Living Codex") }
+            OutlinedButton(onClick = {
+                status = runCatching {
+                    val id = linked.orEmpty()
+                    check(ReaderBridge.validId(id) && ReaderBridge.trusted(context))
+                    val nonce = java.util.UUID.randomUUID().toString()
+                    preview = null
+                    previewRequest = id to nonce
+                    previewLauncher.launch(Intent(LinkedCodexPreview.ACTION).setPackage(ReaderBridge.PACKAGE)
+                        .putExtra(LinkedCodexPreview.VERSION, 1)
+                        .putExtra(LinkedCodexPreview.FILE_ID, id)
+                        .putExtra(LinkedCodexPreview.NONCE, nonce))
+                    ""
+                }.getOrElse {
+                    previewRequest = null
+                    "Preview requires a compatible GoblinReader release."
+                }
+            }, enabled = !busy && previewRequest == null, modifier = Modifier.fillMaxWidth()) { Text("Preview linked wiki here") }
             TextButton(onClick = { prefs.edit().remove(bookId).apply(); linked = null; status = "" }, enabled = !busy) { Text("Remove reader link") }
         }
         OutlinedButton(onClick = {
@@ -132,6 +175,13 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
             enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Linking…" else if (linked == null) "Link EPUB" else "Change linked EPUB") }
         ReaderSessionPanel(bookId, linked)
         if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
+    }
+    preview?.let { wiki ->
+        LinkedCodexPreviewDialog(wiki, onClose = { preview = null }, onEditInReader = {
+            preview = null
+            status = runCatching { ReaderBridge.openCodex(context, linked.orEmpty()); "" }
+                .getOrElse { "Unable to open the linked wiki." }
+        })
     }
 }
 
