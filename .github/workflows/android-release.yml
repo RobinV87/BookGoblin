@@ -199,11 +199,10 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/candidate-signature.txt"
           gh release download android-build-19 --pattern BookGoblin-Android.apk --dir "$RUNNER_TEMP/reference"
           echo '42328cb794061d648590fc2535fcf82d9aace24c921c9481688e371f91632be4  '"$RUNNER_TEMP/reference/BookGoblin-Android.apk" | sha256sum --check
-          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/reference/BookGoblin-Android.apk" > "$RUNNER_TEMP/reference-signature.txt"
-          test "$(grep -c 'certificate SHA-256 digest:' "$RUNNER_TEMP/reference-signature.txt")" -eq 1
-          test "$(grep -c 'certificate SHA-256 digest:' "$RUNNER_TEMP/candidate-signature.txt")" -eq 1
-          reference=$(grep 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/reference-signature.txt" | head -1)
-          candidate=$(grep 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/candidate-signature.txt" | head -1)
+          "$tools/apksigner" verify --verbose --print-certs "$RUNNER_TEMP/reference/BookGoblin-Android.apk" > "$RUNNER_TEMP/reference-signature.txt"
+          python3 -m unittest discover -s scripts -p 'test_apk_signer_fingerprint.py'
+          reference=$(python3 scripts/apk_signer_fingerprint.py "$RUNNER_TEMP/reference-signature.txt")
+          candidate=$(python3 scripts/apk_signer_fingerprint.py "$RUNNER_TEMP/candidate-signature.txt")
           test -n "$reference" && test "$reference" = "$candidate" || { echo '::error::Signing certificate differs from build 19'; exit 1; }
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -F "package: name='com.bookgoblin' versionCode='$BUILD_CODE' versionName='0.2.$BUILD_CODE'" "$RUNNER_TEMP/badging.txt"
