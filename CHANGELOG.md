@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Living Codex: preview the spoiler-safe linked GoblinReader wiki inside BookGoblin, with searchable entries, notes and relationships. Requires the matching signed GoblinReader update; your manual journal stays independent.
+
 - Optional Google Drive vault: manually upload encrypted snapshots and recover a selected archive using your offline recovery key. Requires Google authorization; existing self-hosted vault remains independent.
 
 - Experimental GoblinSync: opt-in encrypted vault backup and explicit non-conflicting recovery, without switching the production database backend.
