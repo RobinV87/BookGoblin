@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import java.security.MessageDigest
 import java.io.InputStream
+import com.goblinengine.codex.CodexBridge
 
 internal object ReaderBridge {
     const val PACKAGE = "online.goblin.reader"
@@ -58,7 +59,7 @@ internal object ReaderBridge {
     fun openCodex(context: Context, id: String) {
         require(validId(id))
         check(trusted(context)) { "Official GoblinReader is not installed or its signature differs." }
-        context.startActivity(Intent("com.goblinengine.bridge.OPEN_CODEX").setPackage(PACKAGE)
+        context.startActivity(Intent(CodexBridge.ACTION_OPEN).setPackage(PACKAGE)
             .putExtra("com.goblinengine.bridge.VERSION", 1)
             .putExtra("com.goblinengine.bridge.FILE_ID", id))
     }
@@ -90,13 +91,13 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
             status = runCatching {
                 val data = requireNotNull(result.data)
                 check(ReaderBridge.trusted(context) && prefs.getString(bookId, null) == request.first)
-                check(data.getIntExtra(LinkedCodexPreview.VERSION, -1) == 1 &&
+                check(data.getIntExtra(LinkedCodexPreview.VERSION, -1) == CodexBridge.VERSION &&
                     data.getStringExtra(LinkedCodexPreview.FILE_ID) == request.first &&
                     data.getStringExtra(LinkedCodexPreview.NONCE) == request.second)
                 preview = LinkedCodexPreview.decode(requireNotNull(data.getStringExtra(LinkedCodexPreview.PAYLOAD)))
                 ""
             }.getOrElse { "Linked Codex preview was invalid or outdated." }
-        } else status = "No linked preview returned."
+        } else status = "No preview returned. Open the linked Codex in GoblinReader at your current page, then retry."
     }
     DisposableEffect(context, bookId, linked) {
         val owner = context as? androidx.lifecycle.LifecycleOwner
@@ -151,7 +152,7 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
                     preview = null
                     previewRequest = id to nonce
                     previewLauncher.launch(Intent(LinkedCodexPreview.ACTION).setPackage(ReaderBridge.PACKAGE)
-                        .putExtra(LinkedCodexPreview.VERSION, 1)
+                        .putExtra(LinkedCodexPreview.VERSION, CodexBridge.VERSION)
                         .putExtra(LinkedCodexPreview.FILE_ID, id)
                         .putExtra(LinkedCodexPreview.NONCE, nonce))
                     ""
@@ -159,7 +160,7 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
                     previewRequest = null
                     "Preview requires a compatible GoblinReader release."
                 }
-            }, enabled = !busy && previewRequest == null, modifier = Modifier.fillMaxWidth()) { Text("Preview linked wiki here") }
+            }, enabled = !busy && previewRequest == null, modifier = Modifier.fillMaxWidth()) { Text("Open shared Codex preview") }
             TextButton(onClick = { prefs.edit().remove(bookId).apply(); linked = null; status = "" }, enabled = !busy) { Text("Remove reader link") }
         }
         OutlinedButton(onClick = {
