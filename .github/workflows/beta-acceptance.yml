@@ -9,7 +9,7 @@ on:
       baseline_build:
         description: 'Published stable build 62 or later'
         required: true
-        default: '62'
+        default: '63'
         type: string
 permissions:
   contents: read
@@ -80,6 +80,22 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             set -o pipefail; python3 scripts/test_signed_upgrade.py "$RUNNER_TEMP/acceptance/old/BookGoblin-Android.apk" "$RUNNER_TEMP/acceptance/new/BookGoblin-Android.apk" --modern | tee acceptance-result.txt
+      - name: Record passing APK identity
+        env:
+          VERIFY_RUN: ${{ inputs.verification_run }}
+          BASELINE: ${{ inputs.baseline_build }}
+          API_LEVEL: ${{ matrix.api }}
+        run: |
+          set -euo pipefail
+          digest=$(sha256sum "$RUNNER_TEMP/acceptance/new/BookGoblin-Android.apk" | cut -d' ' -f1)
+          jq -n --arg commit "$GITHUB_SHA" --arg verification_run "$VERIFY_RUN" --arg baseline "$BASELINE" --arg api "$API_LEVEL" --arg sha256 "$digest" \
+            '{commit: $commit, verification_run: $verification_run, baseline: $baseline, api: $api, sha256: $sha256}' > beta-passed.json
+      - name: Save passing APK identity
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: beta-passed-api-${{ matrix.api }}
+          path: beta-passed.json
+          if-no-files-found: error
       - name: Upload acceptance evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

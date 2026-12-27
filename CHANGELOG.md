@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+### BookGoblin enters beta
+
+BookGoblin 0.3.0-beta.1 is the first opt-in beta of the reading-first library experience. The stable bridge (0.2.63) remains available for readers who prefer stable releases.
+
+- Reading-first dashboard, adaptive cover shelves and list view, quick filters, edition details, Scriptorium and reading insights.
+- Optional GoblinReader integration: view approved, spoiler-scoped Codex content with GoblinReader 0.1.0-beta.3 or later. Manual print journals remain independent.
+- GoblinReader percentage and estimated page are informational; explicitly log the actual page to advance your print Codex boundary.
+- Local-first library with portable export, local snapshots and optional GoblinSync destinations (local, NAS, Google Drive and self-hosted vault).
+- Beta update channel and unchanged Android package/signing identity. Install over 0.2.63 without uninstalling.
+
+### Installing the beta
+
+1. Export a portable backup from BookGoblin 0.2.63 and retain it outside the app.
+2. Open Settings → App updates, select Beta (early access), and check for updates. Alternatively download the official signed APK from this release.
+3. Install normally over your existing app. Verify your library, reading history, journals and covers before continuing.
+
+### Known limitations
+
+- Beta software may contain bugs. Keep independent backups. Restore only on a compatible version; switching back to Stable does not downgrade an installed beta.
+- The Reader preview is read-only, scoped, consented and requires a compatible officially signed Reader installation. It is not a shared editable database.
+- Cross-edition journal exchange, automatic bidirectional merging and cross-device Reader link/session recovery are not implemented. Re-link the identical EPUB after device recovery.
+- Google Drive and network-provider recovery require configuration and remain subject to device/provider limitations. Do not rely on a single backup destination.
+- Specialized editors, large-font and tablet layouts require further user feedback; not every physical-device workflow has been independently verified.
+
+Report reproducible issues at https://github.com/RobinV87/BookGoblin/issues with the app version, Android version, steps, and expected/actual behavior. Do not attach private library data, credentials or recovery keys.
+
+## 0.2.63 — stable bridge
+
 ### Ecosystem readiness
 - Show companion installation, trust and compatibility status before opening a linked Reader book or Codex; preserve independent offline library and journals.
 - Reader reading percentage is now informational, not an automatic change to the manually logged page or spoiler boundary. Log the actual page for the edition you own.
@@ -31,4 +59,3 @@
 
 ### Fixes
 - Publishing no longer requires manually entering a changelog on your phone.
-
