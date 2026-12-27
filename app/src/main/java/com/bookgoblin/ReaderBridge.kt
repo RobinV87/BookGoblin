@@ -103,10 +103,9 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
         if (result.resultCode == android.app.Activity.RESULT_OK && request != null) {
             status = runCatching {
                 val data = requireNotNull(result.data)
-                check(ReaderBridge.trusted(context) && prefs.getString(bookId, null) == request.first)
-                check(data.getIntExtra(LinkedCodexPreview.VERSION, -1) == CodexBridge.VERSION &&
-                    data.getStringExtra(LinkedCodexPreview.FILE_ID) == request.first &&
-                    data.getStringExtra(LinkedCodexPreview.NONCE) == request.second)
+                check(validPreviewResponse(ReaderBridge.trusted(context), prefs.getString(bookId, null),
+                    request.first, request.second, data.getIntExtra(LinkedCodexPreview.VERSION, -1),
+                    data.getStringExtra(LinkedCodexPreview.FILE_ID), data.getStringExtra(LinkedCodexPreview.NONCE)))
                 preview = LinkedCodexPreview.decode(requireNotNull(data.getStringExtra(LinkedCodexPreview.PAYLOAD)))
                 ""
             }.getOrElse { "Linked Codex preview was invalid or outdated." }
@@ -212,6 +211,12 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
         })
     }
 }
+
+internal fun validPreviewResponse(trusted: Boolean, currentLink: String?, requestedId: String,
+    requestedNonce: String, version: Int, returnedId: String?, returnedNonce: String?): Boolean =
+    trusted && ReaderBridge.validId(requestedId) && CodexBridge.validNonce(requestedNonce) &&
+        currentLink == requestedId && returnedId == requestedId && returnedNonce == requestedNonce &&
+        version == CodexBridge.VERSION
 
 internal fun estimatedReaderPages(fraction: Double, total: Int): Int? {
     if (!fraction.isFinite() || fraction !in 0.0..1.0 || total <= 0) return null
