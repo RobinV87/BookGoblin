@@ -79,7 +79,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            set -o pipefail; python3 scripts/test_signed_upgrade.py "$RUNNER_TEMP/acceptance/old/BookGoblin-Android.apk" "$RUNNER_TEMP/acceptance/new/BookGoblin-Android.apk" --modern | tee acceptance-result.txt
+            bash -o pipefail -c 'python3 scripts/test_signed_upgrade.py "$RUNNER_TEMP/acceptance/old/BookGoblin-Android.apk" "$RUNNER_TEMP/acceptance/new/BookGoblin-Android.apk" --modern 2>&1 | tee acceptance-result.txt'
       - name: Record passing APK identity
         env:
           VERIFY_RUN: ${{ inputs.verification_run }}
