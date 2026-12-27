@@ -41,3 +41,26 @@ Status: implementation in review. A green build is not device acceptance.
 - [ ] Publish known limitations and issue-reporting guidance.
 
 Keep signed releases immutable and existing signing identity intact. No destructive tests against the only copy of a real library. Phase 1 does not itself publish beta. Timing and Android device behavior remain unverified until real runs and device checks are recorded.
+
+
+## Phase 4 — production signed-APK acceptance gate
+
+The manual **Beta acceptance (signed upgrade)** workflow is independent of normal PR/main CI. It uses no signing secrets, no Engine package credentials, and no Gradle compilation. It tests the exact verified, non-debuggable production APK, not the experimental Engine database pilot.
+
+1. Publish the stable bridge containing phases 1–3 from its successful main candidate before merging Phase 4 if possible. Install it over the existing official build.
+2. Merge Phase 4 after its PR tests pass. Confirm the new exact main commit's production CI succeeds.
+3. Run **Publish BookGoblin Update** on main with Verify only checked, engine verification and tester ZIP unchecked. Do not publish yet.
+4. Copy the numeric run ID from the successful verification run URL. Open **Beta acceptance (signed upgrade)** on main, enter that ID and a published stable baseline build (62 or later; normally the installed stable bridge).
+5. Both API 26 and 35 jobs must pass. They authenticate the verification artifact's successful main run/commit, validate both APKs against the existing signing fingerprint, check SHA-256, package, increasing build number, and non-debuggable candidate, then exercise installation and relaunch on disposable rootable emulators. Fixtures cover library/wishlist IDs, progress, history, a Scriptorium note, a whole-book-only Codex record, a cover and reading goals. Candidate launches with Wi-Fi and cellular data disabled. The script refuses physical devices and an emulator with BookGoblin already installed.
+6. Keep the run links and results. Complete real-device UI/backup/companion checks separately. A green emulator gate is not proof of Google Drive/NAS recovery, spoiler scope rendering or tablet accessibility.
+7. For the actual beta commit, repeat production CI, verify-only signing and this acceptance gate on that exact commit before publishing. The workflow never publishes a release or changes the signing key.
+
+Additional JVM regressions cover 1,000-record portable archive roundtrip, preservation of a whole-book-only Codex across export/import, and rejection of an unrelated journal identity. The JVM timing is diagnostic, not an Android performance claim.
+
+### Evidence at Phase 4 preparation (2026-12-27)
+
+- Phase 3 production CI: https://github.com/RobinV87/BookGoblin/actions/runs/52122434051 — success, commit 039b647e17ad32911848faea6afa9b799a86acc8.
+- Reader certificate-fix main CI: https://github.com/RobinV87/GoblinReader/actions/runs/52122405542 — success.
+- At preparation, published BookGoblin was still 0.2.62 and Reader beta.2. Publication, new Phase 4 automated tests, physical acceptance and signed beta upgrade remain pending.
+
+Record actual outcomes instead of checking off planned tests. Never use a personal library for the rooted emulator fixture.
