@@ -30,7 +30,19 @@ private fun PackageInfo.signers() = (if (Build.VERSION.SDK_INT >= 28) signingInf
 @Suppress("DEPRECATION")
 private fun installed(context: Context) = context.packageManager.getPackageInfo(context.packageName, flags())
 
-internal class UpdateCheckState {
+internal class UpdateCheckState(context: Context) {
+    private val preferences = context.applicationContext.getSharedPreferences("update_preferences", Context.MODE_PRIVATE)
+    var channel by mutableStateOf(preferredUpdateChannel(preferences.getString("channel", null), installed(context).versionName))
+        private set
+
+    fun selectChannel(next: UpdateChannel) {
+        if (checking || next == channel) return
+        preferences.edit().putString("channel", next.name).apply()
+        channel = next
+        available = null
+        status = "Channel changed. Check for updates."
+    }
+
     var available by mutableStateOf<PublicBuild?>(null)
         private set
     var checking by mutableStateOf(false)
@@ -41,12 +53,14 @@ internal class UpdateCheckState {
     suspend fun check(context: Context) {
         if (checking) return
         checking = true
+        available = null
+        val selectedChannel = channel
         status = "Checking for updates…"
         try {
             val current = installed(context).buildNumber()
-            available = withContext(Dispatchers.IO) { findPublicBuild(current) }
+            available = withContext(Dispatchers.IO) { findPublicBuild(current, selectedChannel) }
             status = available?.let { "${it.name.ifBlank { "Build ${it.version}" }} · build ${it.version} is available." }
-                ?: "No newer public release is available."
+                ?: "No newer release is available on this channel."
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (_: Exception) { status = "Couldn’t check GitHub. Check your connection and try again." }
         finally { checking = false }
@@ -82,6 +96,17 @@ internal fun UpdatePanelContent(updateState: UpdateCheckState) {
         Text("App updates", style = MaterialTheme.typography.headlineSmall)
         Text("Installed version ${current.versionName} · build ${current.buildNumber()}")
         Text("Checks public BookGoblin releases on GitHub. Your library stays on this device when a compatible update is installed.")
+        Text("Update channel", style = MaterialTheme.typography.titleMedium)
+        UpdateChannel.entries.forEach { channel ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                RadioButton(selected = updateState.channel == channel, enabled = !busy && !updateState.checking, onClick = {
+                    pending = false; status = null
+                    updateState.selectChannel(channel)
+                })
+                Text(if (channel == UpdateChannel.STABLE) "Stable" else "Beta (early access)")
+            }
+        }
+        Text(if (updateState.channel == UpdateChannel.BETA) "Includes beta and stable updates. Back up your library before installing early releases." else "Only stable releases. Switching channels does not downgrade the installed app.", style = MaterialTheme.typography.bodySmall)
         Button(enabled = !busy && !updateState.checking, onClick = {
             pending = false; status = null
             scope.launch { updateState.check(app) }
@@ -91,6 +116,7 @@ internal fun UpdatePanelContent(updateState: UpdateCheckState) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("What's new", style = MaterialTheme.typography.titleLarge)
                     Text(release.name.ifBlank { "Build ${release.version}" }, color = MaterialTheme.colorScheme.primary)
+                    if (release.prerelease) Text("Beta release", color = MaterialTheme.colorScheme.primary)
                     if (release.notes.isNotBlank()) MarkdownPreview(release.notes)
                     else Text("No release notes were provided.")
                 }
@@ -113,7 +139,8 @@ internal fun UpdatePanelContent(updateState: UpdateCheckState) {
                             } finally { temp.delete() }
                         }
                         pending = true; install()
-                    } catch (e: Exception) { status = e.message?.takeIf { it.startsWith("The ") } ?: "Couldn’t download or verify the update. Try again." }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { status = e.message?.takeIf { it.startsWith("The ") } ?: "Couldn’t download or verify the update. Try again." }
                     finally { busy = false }
                 }
             }) { Text("Download & install") }
