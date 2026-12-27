@@ -141,30 +141,38 @@ private fun InputStream.readNBytesCompat(limit: Int): ByteArray {
     }
 }
 
-internal data class PublicBuild(val version: Long, val name: String, val notes: String, val sha256: String)
+internal enum class UpdateChannel { STABLE, BETA }
 
-internal fun parsePublicReleases(releases: JSONArray, afterVersion: Long): PublicBuild? =
+internal fun preferredUpdateChannel(saved: String?, installedVersion: String?): UpdateChannel =
+    UpdateChannel.entries.firstOrNull { it.name == saved }
+        ?: if (installedVersion.orEmpty().matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+-beta\\.[1-9][0-9]*"))) UpdateChannel.BETA else UpdateChannel.STABLE
+
+internal data class PublicBuild(val version: Long, val name: String, val notes: String, val sha256: String, val prerelease: Boolean = false)
+
+internal fun parsePublicReleases(releases: JSONArray, afterVersion: Long, channel: UpdateChannel = UpdateChannel.STABLE): PublicBuild? =
     (0 until releases.length()).mapNotNull { index ->
-        val release = releases.getJSONObject(index)
-        if (release.optBoolean("draft") || release.optBoolean("prerelease")) return@mapNotNull null
+        val release = releases.optJSONObject(index) ?: return@mapNotNull null
+        if (release.optBoolean("draft")) return@mapNotNull null
+        val prerelease = release.optBoolean("prerelease")
+        if (prerelease && channel != UpdateChannel.BETA) return@mapNotNull null
         val tag = release.optString("tag_name")
         val build = signedArtifactVersion(tag.replaceFirst("android-build-", "BookGoblin-update-")) ?: return@mapNotNull null
         if (tag != "android-build-$build" || build <= afterVersion) return@mapNotNull null
         val assets = release.optJSONArray("assets") ?: return@mapNotNull null
-        val asset = (0 until assets.length()).map { assets.getJSONObject(it) }.singleOrNull {
-            it.optString("name") == "BookGoblin-Android.apk" && it.optString("state") == "uploaded" && it.optLong("size") > 0
+        val asset = (0 until assets.length()).map { assets.optJSONObject(it) }.filterNotNull().singleOrNull {
+            it.optString("name") == "BookGoblin-Android.apk" && it.optString("state") == "uploaded" && it.optLong("size") in 1..MAX_UPDATE_ARCHIVE
         } ?: return@mapNotNull null
         val hash = asset.optString("digest").removePrefix("sha256:").lowercase()
         if (!asset.optString("digest").startsWith("sha256:") || !hash.matches(Regex("[0-9a-f]{64}"))) return@mapNotNull null
-        PublicBuild(build, release.optString("name").take(160), release.optString("body").take(8000), hash)
+        PublicBuild(build, release.optString("name").take(160), release.optString("body").take(8000), hash, prerelease)
     }.maxByOrNull { it.version }
 
-internal fun findPublicBuild(afterVersion: Long): PublicBuild? {
+internal fun findPublicBuild(afterVersion: Long, channel: UpdateChannel = UpdateChannel.STABLE): PublicBuild? {
     val url = URL("https://api.github.com/repos/RobinV87/BookGoblin/releases?per_page=100")
     return request(url) { connection ->
         if (connection.responseCode != 200) throw PrivateUpdateFailure("Public releases are unavailable. Try again later.")
         val releases = connection.inputStream.use { JSONArray(it.readNBytesCompat(2 * 1024 * 1024).toString(Charsets.UTF_8)) }
-        parsePublicReleases(releases, afterVersion)
+        parsePublicReleases(releases, afterVersion, channel)
     }
 }
 internal fun sha256(file: File): String {

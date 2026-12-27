@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Beta foundation
+- Added a persistent Stable / Beta update channel. Stable remains the default for existing installations; Beta is opt-in and includes newer stable releases. Channel changes never downgrade or erase library data.
+- Release candidates now bind the Android versionCode and release name to the same tested commit. This is a stable bridge update, not the first beta.
+- Clear stale update results after a failed check or channel change, and reject oversized or malformed release listings.
+
 - Shared Codex: open GoblinReader's approved cached knowledge without importing the EPUB into BookGoblin. Discover suggested entities separately from saved entries; reading scope and preview limits are visible. Requires GoblinReader beta.3 or later and official signed builds.
 
 - Living Codex: preview the spoiler-safe linked GoblinReader wiki inside BookGoblin, with searchable entries, notes and relationships. Requires the matching signed GoblinReader update; your manual journal stays independent.

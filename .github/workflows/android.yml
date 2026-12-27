@@ -51,6 +51,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m unittest discover -s scripts -p 'test_apk_signer_fingerprint.py'
+          python3 -m unittest discover -s scripts -p 'test_release_version.py'
+          python3 scripts/release_version.py 1
           ruby -rpsych -e 'ARGV.each { |f| Psych.parse_file(f) || abort("Empty YAML: #{f}") }' .github/workflows/*.yml
 
   pr-checks:
@@ -105,6 +107,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       build_code: ${{ steps.version.outputs.build_code }}
+      version_name: ${{ steps.version.outputs.version_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Allocate candidate version
@@ -125,7 +128,9 @@ jobs:
           print(build)
           PY
           )
+          version_name=$(python3 scripts/release_version.py "$build")
           echo "build_code=$build" >> "$GITHUB_OUTPUT"
+          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
 
   production-checks:
     name: Production / ${{ matrix.check }}
@@ -158,13 +163,14 @@ jobs:
         env:
           TASKS: ${{ matrix.tasks }}
           BUILD_CODE: ${{ needs.prepare.outputs.build_code }}
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
           GOBLINENGINE_USER: RobinV87
           GOBLINENGINE_TOKEN: ${{ secrets.GOBLINENGINE_TOKEN }}
         run: |
           set -euo pipefail
           test -n "$GOBLINENGINE_TOKEN" || { echo "::error::Missing GoblinEngine package access"; exit 1; }
           read -ra tasks <<< "$TASKS"
-          ./gradlew --build-cache --max-workers=2 --profile --console=plain --stacktrace -Pkotlin.build.report.output=file -PgoblinSyncEnabled=true -PbookGoblinUnsignedCandidate=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" "${tasks[@]}"
+          ./gradlew --build-cache --max-workers=2 --profile --console=plain --stacktrace -Pkotlin.build.report.output=file -PgoblinSyncEnabled=true -PbookGoblinUnsignedCandidate=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=$VERSION_NAME" "${tasks[@]}"
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -186,6 +192,7 @@ jobs:
     environment: goblinengine
     env:
       BUILD_CODE: ${{ needs.prepare.outputs.build_code }}
+      VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
@@ -205,7 +212,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$GOBLINENGINE_TOKEN" || { echo "::error::Missing GoblinEngine package access"; exit 1; }
-          ./gradlew --build-cache --max-workers=2 --profile --console=plain --stacktrace -Pkotlin.build.report.output=file -PgoblinSyncEnabled=true -PbookGoblinUnsignedCandidate=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
+          ./gradlew --build-cache --max-workers=2 --profile --console=plain --stacktrace -Pkotlin.build.report.output=file -PgoblinSyncEnabled=true -PbookGoblinUnsignedCandidate=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=$VERSION_NAME" :app:assembleRelease
       - name: Stage immutable unsigned candidate
         run: |
           set -euo pipefail
@@ -214,6 +221,7 @@ jobs:
           cd "$RUNNER_TEMP/candidate"
           printf '%s\n' "$GITHUB_SHA" > commit.txt
           printf '%s\n' "$BUILD_CODE" > version.txt
+          printf '%s\n' "$VERSION_NAME" > version-name.txt
           sha256sum BookGoblin-unsigned.apk > candidate.sha256
       - name: Upload unsigned release candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

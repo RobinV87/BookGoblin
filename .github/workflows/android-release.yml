@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       verify_only:
-        description: 'Verify only (uncheck to publish a stable release)'
+        description: 'Verify only (uncheck to publish the configured release)'
         type: boolean
         default: true
         required: true
@@ -107,7 +107,9 @@ jobs:
           print(build)
           PY
           )
+          version_name=$(python3 scripts/release_version.py "$build")
           echo "BUILD_CODE=$build" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$version_name" >> "$GITHUB_ENV"
       - name: Prepare customer changelog
         if: github.event_name == 'workflow_dispatch' && !inputs.verify_only && !inputs.tester_zip
         env:
@@ -160,7 +162,7 @@ jobs:
         env:
           GOBLINENGINE_USER: RobinV87
           GOBLINENGINE_TOKEN: ${{ secrets.GOBLINENGINE_TOKEN }}
-        run: ./gradlew --no-daemon -PgoblinEnginePilot=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
+        run: ./gradlew --no-daemon -PgoblinEnginePilot=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=$VERSION_NAME" :app:assembleRelease
       - name: Retrieve exact CI release candidate
         if: "!inputs.engine_verification && !inputs.tester_zip"
         env:
@@ -173,6 +175,7 @@ jobs:
           cd "$candidate"
           test "$(cat commit.txt)" = "$GITHUB_SHA" || { echo "::error::Candidate commit mismatch"; exit 1; }
           test "$(cat version.txt)" = "$BUILD_CODE" || { echo "::error::Candidate version is stale or does not match the tag. Rerun main CI if needed; never relabel an APK."; exit 1; }
+          test "$(cat version-name.txt)" = "$VERSION_NAME" || { echo "::error::Candidate release name differs from the checked-in version"; exit 1; }
           sha256sum --check candidate.sha256
       - name: Align and sign prebuilt APK
         if: "!inputs.engine_verification && !inputs.tester_zip"
@@ -203,7 +206,7 @@ jobs:
           candidate=$(python3 scripts/apk_signer_fingerprint.py "$RUNNER_TEMP/candidate-signature.txt")
           test -n "$reference" && test "$reference" = "$candidate" || { echo '::error::Signing certificate differs from build 19'; exit 1; }
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='com.bookgoblin' versionCode='$BUILD_CODE' versionName='0.2.$BUILD_CODE'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.bookgoblin' versionCode='$BUILD_CODE' versionName='$VERSION_NAME'" "$RUNNER_TEMP/badging.txt"
           if "$tools/aapt" dump badging "$apk" | grep -q '^application-debuggable'; then echo '::error::Release is debuggable'; exit 1; fi
           cp "$apk" BookGoblin-Android.apk
           sha256sum BookGoblin-Android.apk > BookGoblin-Android.apk.sha256
@@ -242,7 +245,7 @@ jobs:
             BookGoblin-Android.apk
             BookGoblin-Android.apk.sha256
           if-no-files-found: error
-      - name: Publish stable release
+      - name: Publish configured release
         if: '!inputs.tester_zip && !inputs.engine_verification && (github.event_name == ''push'' || (github.event_name == ''workflow_dispatch'' && !inputs.verify_only))'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -250,11 +253,13 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          args=()
+          if [[ "$VERSION_NAME" == *-beta.* ]]; then args+=(--prerelease); fi
           if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
             TAG_NAME="android-build-$BUILD_CODE"
-            gh release create "$TAG_NAME" BookGoblin-Android.apk BookGoblin-Android.apk.sha256 --target "$GITHUB_SHA" --title "BookGoblin 0.2.$BUILD_CODE" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release create "$TAG_NAME" BookGoblin-Android.apk BookGoblin-Android.apk.sha256 --target "$GITHUB_SHA" --title "BookGoblin $VERSION_NAME" --notes-file "$RUNNER_TEMP/release-notes.md" "${args[@]}"
           else
-            gh release create "$TAG_NAME" BookGoblin-Android.apk BookGoblin-Android.apk.sha256 --verify-tag --title "BookGoblin 0.2.$BUILD_CODE" --generate-notes
+            gh release create "$TAG_NAME" BookGoblin-Android.apk BookGoblin-Android.apk.sha256 --verify-tag --title "BookGoblin $VERSION_NAME" --generate-notes "${args[@]}"
           fi
       - name: Save build profiling reports
         if: always()
