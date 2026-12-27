@@ -10,10 +10,63 @@ concurrency:
   group: android-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
-  build:
-    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+  classify:
+    name: Classify changes and test CI scripts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      android: ${{ steps.changed.outputs.android }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Determine whether Android checks are required
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, subprocess
+          android = True
+          if os.environ["EVENT"] == "pull_request":
+              base = os.environ["BASE_SHA"]
+              subprocess.run(["git", "diff", "--check", base, "HEAD"], check=True)
+              paths = subprocess.check_output(
+                  ["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"]
+              ).decode().split("\0")
+              # Fail closed: only these explicitly non-Android inputs can take the fast path.
+              safe = {"README.md", "CHANGELOG.md", ".github/workflows/android.yml",
+                      ".github/workflows/android-release.yml", "scripts/apk_signer_fingerprint.py",
+                      "scripts/test_apk_signer_fingerprint.py"}
+              changed = [p for p in paths if p]
+              android = not changed or any(p not in safe for p in changed)
+              print("Changed paths:", changed)
+          print("Android checks required:", android)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print(f"android={str(android).lower()}", file=out)
+          PY
+      - name: Check signing parser and workflow YAML
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s scripts -p 'test_apk_signer_fingerprint.py'
+          ruby -rpsych -e 'ARGV.each { |f| Psych.parse_file(f) || abort("Empty YAML: #{f}") }' .github/workflows/*.yml
+
+  pr-checks:
+    name: PR Android / ${{ matrix.check }}
+    needs: classify
+    if: needs.classify.outputs.android == 'true' && (github.event_name == 'pull_request' || github.ref != 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: compile-and-test
+            tasks: ':app:assembleDebug :app:testDebugUnitTest'
+          - check: lint
+            tasks: ':app:lintDebug'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
@@ -21,35 +74,41 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
-      - name: Check release task graph
-        run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleRelease --dry-run
-      - name: Compile and run unit tests
-        run: ./gradlew --build-cache --profile :app:assembleDebug :app:testDebugUnitTest
-      - name: Analyze lint
-        run: ./gradlew --build-cache --profile :app:lintDebug
+      - name: Record runner resources
+        run: |
+          nproc
+          free -h
+          df -h .
+      - name: Run Android checks
+        env:
+          TASKS: ${{ matrix.tasks }}
+        run: |
+          set -euo pipefail
+          read -ra tasks <<< "$TASKS"
+          ./gradlew --build-cache --max-workers=2 --profile --console=plain --stacktrace -Pkotlin.build.report.output=file "${tasks[@]}"
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ci-diagnostics
+          name: pr-${{ matrix.check }}-${{ github.run_attempt }}
           path: |
             build/reports/profile/
+            build/reports/kotlin-build/
             app/build/reports/
+            app/build/test-results/
           if-no-files-found: ignore
 
-  release-candidate:
+  prepare:
+    name: Allocate production version
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    environment: goblinengine
+    timeout-minutes: 5
+    outputs:
+      build_code: ${{ steps.version.outputs.build_code }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
       - name: Allocate candidate version
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -66,15 +125,87 @@ jobs:
           print(build)
           PY
           )
-          echo "BUILD_CODE=$build" >> "$GITHUB_ENV"
-      - name: Compile test and lint production configuration
+          echo "build_code=$build" >> "$GITHUB_OUTPUT"
+
+  production-checks:
+    name: Production / ${{ matrix.check }}
+    needs: [classify, prepare]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: goblinengine
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check: unit-tests
+            tasks: ':app:testDebugUnitTest'
+          - check: lint
+            tasks: ':app:lintDebug'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - name: Record runner resources
+        run: |
+          nproc
+          free -h
+          df -h .
+      - name: Run production configuration checks
+        env:
+          TASKS: ${{ matrix.tasks }}
+          BUILD_CODE: ${{ needs.prepare.outputs.build_code }}
+          GOBLINENGINE_USER: RobinV87
+          GOBLINENGINE_TOKEN: ${{ secrets.GOBLINENGINE_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$GOBLINENGINE_TOKEN" || { echo "::error::Missing GoblinEngine package access"; exit 1; }
+          read -ra tasks <<< "$TASKS"
+          ./gradlew --build-cache --max-workers=2 --profile --console=plain --stacktrace -Pkotlin.build.report.output=file -PgoblinSyncEnabled=true -PbookGoblinUnsignedCandidate=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" "${tasks[@]}"
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: production-${{ matrix.check }}-${{ github.run_attempt }}
+          path: |
+            build/reports/profile/
+            build/reports/kotlin-build/
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore
+
+  release-candidate:
+    name: Assemble unsigned production APK
+    needs: [classify, prepare]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: goblinengine
+    env:
+      BUILD_CODE: ${{ needs.prepare.outputs.build_code }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+      - name: Record runner resources
+        run: |
+          nproc
+          free -h
+          df -h .
+      - name: Assemble release (including release vital lint)
         env:
           GOBLINENGINE_USER: RobinV87
           GOBLINENGINE_TOKEN: ${{ secrets.GOBLINENGINE_TOKEN }}
         run: |
           set -euo pipefail
           test -n "$GOBLINENGINE_TOKEN" || { echo "::error::Missing GoblinEngine package access"; exit 1; }
-          ./gradlew --build-cache --profile --console=plain -PgoblinSyncEnabled=true -PbookGoblinUnsignedCandidate=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+          ./gradlew --build-cache --max-workers=2 --profile --console=plain --stacktrace -Pkotlin.build.report.output=file -PgoblinSyncEnabled=true -PbookGoblinUnsignedCandidate=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=0.2.$BUILD_CODE" :app:assembleRelease
       - name: Stage immutable unsigned candidate
         run: |
           set -euo pipefail
@@ -87,7 +218,9 @@ jobs:
       - name: Upload unsigned release candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: bookgoblin-unsigned-release-${{ github.run_attempt }}
+          # Stable within this run, even if only failed sibling jobs are retried.
+          name: bookgoblin-unsigned-release
+          overwrite: true
           path: ${{ runner.temp }}/candidate/
           if-no-files-found: error
           retention-days: 30
@@ -98,5 +231,38 @@ jobs:
           name: release-candidate-diagnostics-${{ github.run_attempt }}
           path: |
             build/reports/profile/
+            build/reports/kotlin-build/
             app/build/reports/
+            app/build/test-results/
           if-no-files-found: ignore
+
+  build:
+    # Preserve the existing required check name and fail closed on missing jobs.
+    needs: [classify, pr-checks, prepare, production-checks, release-candidate]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all applicable checks
+        env:
+          CLASSIFY: ${{ needs.classify.result }}
+          ANDROID: ${{ needs.classify.outputs.android }}
+          PR: ${{ needs.pr-checks.result }}
+          PREPARE: ${{ needs.prepare.result }}
+          PRODUCTION: ${{ needs.production-checks.result }}
+          CANDIDATE: ${{ needs.release-candidate.result }}
+          MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        run: |
+          set -euo pipefail
+          test "$CLASSIFY" = success
+          if [[ "$MAIN" == true ]]; then
+            test "$PREPARE" = success
+            test "$PRODUCTION" = success
+            test "$CANDIDATE" = success
+          elif [[ "$ANDROID" == true ]]; then
+            test "$PR" = success
+          else
+            test "$ANDROID" = false
+            test "$PR" = skipped
+          fi
+          echo "All applicable checks passed."
