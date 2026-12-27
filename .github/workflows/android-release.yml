@@ -15,6 +15,11 @@ on:
         description: 'Build signed GoblinEngine tester ZIP (downloadable Actions artifact, no release)'
         type: boolean
         default: false
+      acceptance_run:
+        description: 'Successful Beta acceptance run ID (required for beta publication only)'
+        type: string
+        required: false
+        default: ''
       release_notes:
         description: 'Optional changelog override (leave empty to use CHANGELOG.md)'
         type: string
@@ -84,6 +89,8 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
           VERIFY_ONLY: ${{ inputs.verify_only }}
           EVENT_NAME: ${{ github.event_name }}
+          ENGINE_VERIFY: ${{ inputs.engine_verification }}
+          TESTER_ZIP: ${{ inputs.tester_zip }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
@@ -110,6 +117,10 @@ jobs:
           version_name=$(python3 scripts/release_version.py "$build")
           echo "BUILD_CODE=$build" >> "$GITHUB_ENV"
           echo "VERSION_NAME=$version_name" >> "$GITHUB_ENV"
+          if [[ "$version_name" == *-beta.* && "$VERIFY_ONLY" != true && "$ENGINE_VERIFY" != true && "$TESTER_ZIP" != true ]]; then
+            [[ "$EVENT_NAME" == workflow_dispatch ]] || { echo "::error::Beta publication requires manual dispatch with a successful acceptance run."; exit 1; }
+            echo "PUBLISH_ACCEPTED_BETA=true" >> "$GITHUB_ENV"
+          fi
       - name: Prepare customer changelog
         if: github.event_name == 'workflow_dispatch' && !inputs.verify_only && !inputs.tester_zip
         env:
@@ -128,6 +139,7 @@ jobs:
           pathlib.Path(os.environ["RUNNER_TEMP"], "release-notes.md").write_text(notes + "\n", encoding="utf-8")
           PY
       - name: Prepare signing key
+        if: env.PUBLISH_ACCEPTED_BETA != 'true'
         env:
           KEYSTORE_B64: ${{ secrets.BOOKGOBLIN_ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -177,8 +189,47 @@ jobs:
           test "$(cat version.txt)" = "$BUILD_CODE" || { echo "::error::Candidate version is stale or does not match the tag. Rerun main CI if needed; never relabel an APK."; exit 1; }
           test "$(cat version-name.txt)" = "$VERSION_NAME" || { echo "::error::Candidate release name differs from the checked-in version"; exit 1; }
           sha256sum --check candidate.sha256
+      - name: Retrieve exact accepted signed beta
+        if: env.PUBLISH_ACCEPTED_BETA == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ACCEPTANCE_RUN: ${{ inputs.acceptance_run }}
+        run: |
+          set -euo pipefail
+          [[ "$ACCEPTANCE_RUN" =~ ^[1-9][0-9]{0,19}$ ]] || { echo "::error::Supply the successful Beta acceptance run ID."; exit 1; }
+          work="$RUNNER_TEMP/accepted-beta"
+          mkdir -p "$work/api26" "$work/api35" "$work/signed"
+          gh api "repos/$GH_REPO/actions/runs/$ACCEPTANCE_RUN" > "$work/acceptance.json"
+          jq -e --arg sha "$GITHUB_SHA" --arg repo "$GH_REPO" \
+            '.conclusion == "success" and .head_branch == "main" and .head_sha == $sha and .event == "workflow_dispatch" and .path == ".github/workflows/beta-acceptance.yml" and .head_repository.full_name == $repo' "$work/acceptance.json" > /dev/null
+          for api in 26 35; do
+            gh run download "$ACCEPTANCE_RUN" -n "beta-passed-api-$api" -D "$work/api$api"
+            jq -e --arg sha "$GITHUB_SHA" --arg api "$api" \
+              '.commit == $sha and .api == $api and (.verification_run | test("^[1-9][0-9]{0,19}$")) and (.baseline | test("^[1-9][0-9]{0,8}$")) and (.sha256 | test("^[a-f0-9]{64}$"))' "$work/api$api/beta-passed.json" > /dev/null
+          done
+          a="$work/api26/beta-passed.json"
+          b="$work/api35/beta-passed.json"
+          verification_run=$(jq -r '.verification_run' "$a")
+          expected=$(jq -r '.sha256' "$a")
+          baseline=$(jq -r '.baseline' "$a")
+          test "$verification_run" = "$(jq -r '.verification_run' "$b")"
+          test "$expected" = "$(jq -r '.sha256' "$b")"
+          test "$baseline" = "$(jq -r '.baseline' "$b")"
+          test "$baseline" -ge 63 && test "$baseline" -lt "$BUILD_CODE"
+          gh api "repos/$GH_REPO/actions/runs/$verification_run" > "$work/verification.json"
+          jq -e --arg sha "$GITHUB_SHA" --arg repo "$GH_REPO" \
+            '.conclusion == "success" and .head_branch == "main" and .head_sha == $sha and .event == "workflow_dispatch" and .path == ".github/workflows/android-release.yml" and .head_repository.full_name == $repo' "$work/verification.json" > /dev/null
+          gh run download "$verification_run" -n BookGoblin-release-verification -D "$work/signed"
+          test "$(sha256sum "$work/signed/BookGoblin-Android.apk" | cut -d' ' -f1)" = "$expected"
+          test "$(awk 'NR == 1 {print $1}' "$work/signed/BookGoblin-Android.apk.sha256")" = "$expected"
+          apk=app/build/outputs/apk/release/app-release.apk
+          mkdir -p "$(dirname "$apk")"
+          cp "$work/signed/BookGoblin-Android.apk" "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
+          printf 'Accepted signed APK: %s (verification %s, acceptance %s)\n' "$expected" "$verification_run" "$ACCEPTANCE_RUN" >> "$GITHUB_STEP_SUMMARY"
       - name: Align and sign prebuilt APK
-        if: "!inputs.engine_verification && !inputs.tester_zip"
+        if: "!inputs.engine_verification && !inputs.tester_zip && env.PUBLISH_ACCEPTED_BETA != 'true'"
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/35.0.0"
