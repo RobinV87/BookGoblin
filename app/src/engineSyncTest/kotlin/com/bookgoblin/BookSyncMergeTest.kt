@@ -43,4 +43,20 @@ class BookSyncMergeTest {
         assertEquals(55, merged.getInt("analyticsPageGoal"))
         assertEquals(30, merged.getInt("analyticsMinuteGoal"))
     }
+
+    @Test fun scriptoriumAndManualCodexArePreservedOrConflictWithoutOverwrite() {
+        val journal = listOf(JournalNote(body = "Personal observation", spoiler = true))
+        val raw = BookWorld.put(book, emptyList(), false, kind = com.goblinengine.journal.JournalRules.ENTITY,
+            text = "Known character", label = "Character")
+        val authored = book.copy(journal = journal, codex = raw)
+        assertEquals(authored, BookCodec.decode(BookCodec.encode(listOf(authored))).single())
+        assertEquals(listOf(0), BookSyncMerge.additions(preview(), preview(authored)))
+        assertTrue(BookSyncMerge.additions(preview(authored), preview(authored)).isEmpty())
+        assertThrows(IllegalArgumentException::class.java) {
+            BookSyncMerge.additions(preview(authored), preview(authored.copy(journal = emptyList())))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BookSyncMerge.additions(preview(authored), preview(authored.copy(codex = "")))
+        }
+    }
 }

@@ -48,6 +48,14 @@ internal object ReaderBridge {
         signatures != null && signatures.size == 1 &&
             hex(MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray())) == PIN
     }.getOrDefault(false)
+    @Suppress("DEPRECATION")
+    fun installedVersion(context: Context): String? = runCatching {
+        context.packageManager.getPackageInfo(PACKAGE, 0).versionName
+    }.getOrNull()
+
+    fun supports(context: Context, action: String): Boolean =
+        trusted(context) && Intent(action).setPackage(PACKAGE).resolveActivity(context.packageManager) != null
+
     fun progress(context: Context, id: String): Double? {
         if (!validId(id) || !trusted(context)) return null
         return runCatching {
@@ -83,6 +91,11 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
     val scope = rememberCoroutineScope()
     var preview by remember(bookId, linked) { mutableStateOf<LinkedCodexPreview?>(null) }
     var previewRequest by remember(bookId, linked) { mutableStateOf<Pair<String, String>?>(null) }
+    var readerVersion by remember { mutableStateOf(ReaderBridge.installedVersion(context)) }
+    var readerTrusted by remember { mutableStateOf(ReaderBridge.trusted(context)) }
+    var previewSupported by remember { mutableStateOf(ReaderBridge.supports(context, LinkedCodexPreview.ACTION)) }
+    var codexSupported by remember { mutableStateOf(ReaderBridge.supports(context, CodexBridge.ACTION_OPEN)) }
+    val bridgeBusy = busy || previewRequest != null
     val previewLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val request = previewRequest
         previewRequest = null
@@ -90,10 +103,9 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
         if (result.resultCode == android.app.Activity.RESULT_OK && request != null) {
             status = runCatching {
                 val data = requireNotNull(result.data)
-                check(ReaderBridge.trusted(context) && prefs.getString(bookId, null) == request.first)
-                check(data.getIntExtra(LinkedCodexPreview.VERSION, -1) == CodexBridge.VERSION &&
-                    data.getStringExtra(LinkedCodexPreview.FILE_ID) == request.first &&
-                    data.getStringExtra(LinkedCodexPreview.NONCE) == request.second)
+                check(validPreviewResponse(ReaderBridge.trusted(context), prefs.getString(bookId, null),
+                    request.first, request.second, data.getIntExtra(LinkedCodexPreview.VERSION, -1),
+                    data.getStringExtra(LinkedCodexPreview.FILE_ID), data.getStringExtra(LinkedCodexPreview.NONCE)))
                 preview = LinkedCodexPreview.decode(requireNotNull(data.getStringExtra(LinkedCodexPreview.PAYLOAD)))
                 ""
             }.getOrElse { "Linked Codex preview was invalid or outdated." }
@@ -103,6 +115,13 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
         val owner = context as? androidx.lifecycle.LifecycleOwner
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) preview = null
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                readerVersion = ReaderBridge.installedVersion(context)
+                readerTrusted = ReaderBridge.trusted(context)
+                previewSupported = ReaderBridge.supports(context, LinkedCodexPreview.ACTION)
+                codexSupported = ReaderBridge.supports(context, CodexBridge.ACTION_OPEN)
+                if (!readerTrusted || !previewSupported) preview = null
+            }
         }
         owner?.lifecycle?.addObserver(observer)
         onDispose { owner?.lifecycle?.removeObserver(observer) }
@@ -135,15 +154,22 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("GoblinReader", style = MaterialTheme.typography.titleSmall)
+        Text(when {
+            readerVersion == null -> "Optional companion app · not installed"
+            !readerTrusted -> "Reader signature not trusted. Sharing disabled."
+            !previewSupported -> "Reader ${readerVersion} · shared preview requires a compatible update"
+            else -> "Reader ${readerVersion} · signed companion detected"
+        }, style = MaterialTheme.typography.bodySmall)
+        Text("Your local library, Scriptorium and manual Codex work without Reader.", style = MaterialTheme.typography.bodySmall)
         if (linked != null) {
             Button(onClick = {
                 status = runCatching { ReaderBridge.open(context, linked.orEmpty(), editionPages); "" }
                     .getOrElse { it.message ?: "Unable to open GoblinReader" }
-            }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Open in GoblinReader") }
+            }, enabled = !bridgeBusy && readerTrusted, modifier = Modifier.fillMaxWidth()) { Text("Open in GoblinReader") }
             OutlinedButton(onClick = {
                 status = runCatching { ReaderBridge.openCodex(context, linked.orEmpty()); "" }
                     .getOrElse { "Linked Codex requires a compatible GoblinReader update. You can still open the book normally." }
-            }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Open linked Living Codex") }
+            }, enabled = !bridgeBusy && codexSupported, modifier = Modifier.fillMaxWidth()) { Text("Open linked Living Codex") }
             OutlinedButton(onClick = {
                 status = runCatching {
                     val id = linked.orEmpty()
@@ -160,8 +186,8 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
                     previewRequest = null
                     "Preview requires a compatible GoblinReader release."
                 }
-            }, enabled = !busy && previewRequest == null, modifier = Modifier.fillMaxWidth()) { Text("Open shared Codex preview") }
-            TextButton(onClick = { prefs.edit().remove(bookId).apply(); linked = null; status = "" }, enabled = !busy) { Text("Remove reader link") }
+            }, enabled = !bridgeBusy && previewSupported, modifier = Modifier.fillMaxWidth()) { Text("Open shared Codex preview") }
+            TextButton(onClick = { if (prefs.edit().remove(bookId).commit()) { linked = null; preview = null; status = "Reader link removed. Local records retained." } else status = "Could not remove link." }, enabled = !bridgeBusy) { Text("Remove reader link") }
         }
         OutlinedButton(onClick = {
             status = runCatching {
@@ -171,9 +197,9 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
                     .putExtra("title", title.take(512)).putExtra("author", author.take(512)).putExtra("isbn", isbn.take(128)))
                 ""
             }.getOrElse { "Cannot find matches. Update GoblinReader to alpha.11 or later. " + (it.message ?: "") }
-        }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Find in GoblinReader") }
+        }, enabled = !bridgeBusy && readerTrusted, modifier = Modifier.fillMaxWidth()) { Text("Find in GoblinReader") }
         OutlinedButton(onClick = { picker.launch(arrayOf("application/epub+zip", "application/octet-stream")) },
-            enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Linking…" else if (linked == null) "Link EPUB" else "Change linked EPUB") }
+            enabled = !bridgeBusy, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Linking…" else if (linked == null) "Link EPUB" else "Change linked EPUB") }
         ReaderSessionPanel(bookId, linked)
         if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
     }
@@ -186,16 +212,20 @@ internal fun ReaderLinkPanel(bookId: String, title: String, author: String, isbn
     }
 }
 
+internal fun validPreviewResponse(trusted: Boolean, currentLink: String?, requestedId: String,
+    requestedNonce: String, version: Int, returnedId: String?, returnedNonce: String?): Boolean =
+    trusted && ReaderBridge.validId(requestedId) && CodexBridge.validNonce(requestedNonce) &&
+        currentLink == requestedId && returnedId == requestedId && returnedNonce == requestedNonce &&
+        version == CodexBridge.VERSION
+
 internal fun estimatedReaderPages(fraction: Double, total: Int): Int? {
     if (!fraction.isFinite() || fraction !in 0.0..1.0 || total <= 0) return null
     return (fraction * total).toInt().coerceIn(0, total)
 }
 
 @Composable
-internal fun ReaderProgressSync(book: Book, onProgress: (Int, String) -> Unit): Double? {
+internal fun ReaderProgressSync(book: Book): Double? {
     val context = LocalContext.current
-    val currentBook by rememberUpdatedState(book)
-    val save by rememberUpdatedState(onProgress)
     var fraction by remember(book.id) { mutableStateOf<Double?>(null) }
     val scope = rememberCoroutineScope()
     val prefs = remember(context) { context.getSharedPreferences("reader_links", Context.MODE_PRIVATE) }
@@ -210,12 +240,7 @@ internal fun ReaderProgressSync(book: Book, onProgress: (Int, String) -> Unit): 
                 val value = withContext(Dispatchers.IO) { ReaderBridge.progress(context, id) }
                 if (prefs.getString(book.id, null) != id) return@launch
                 fraction = value
-                val latest = currentBook
-                val pages = value?.let { estimatedReaderPages(it, latest.total) } ?: return@launch
-                if (pages > latest.progress && latest.status in listOf("Want to read", "Reading")) {
-                    // Never mark finished automatically: EPUB progression is not a completion signal.
-                    if (pages < latest.total) save(pages, "Reading")
-                }
+                // Reader fraction is informational. Only explicitly logged pages advance the local Codex boundary.
             }
         }
         val owner = context as? androidx.lifecycle.LifecycleOwner
@@ -266,7 +291,8 @@ private fun ReaderSessionPanel(bookId: String, id: String?) {
                             else ReaderSession(key, started, seconds, delta)
                         }.distinctBy { it.id }.sortedByDescending { it.started }
                     }.getOrDefault(emptyList())
-                    archive.merge(bookId, incoming)
+                    // A suspended request must not attach old-edition sessions after relinking.
+                    if (context.getSharedPreferences("reader_links", Context.MODE_PRIVATE).getString(bookId, null) == id && ReaderBridge.trusted(context)) archive.merge(bookId, incoming)
                     archive.forBook(bookId)
                 }
             }
