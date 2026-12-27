@@ -115,6 +115,7 @@ internal fun BackupPanel(booksJson: () -> String, snapshot: ((File) -> Unit)?, o
     }
     Text("Backup & restore", style = MaterialTheme.typography.headlineSmall)
     Text("Export your library, saved covers, journals, Living Codex, reading history, wishlist, favourite authors and reading goals. Restore replaces this device’s library. Keep exported files private; they are not encrypted.")
+    Text("Reader EPUB files, device-local Reader links and imported Reader session cache are not included. Recover your library here, restore Reader separately, and link the exact edition again.", style = MaterialTheme.typography.bodySmall)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(enabled = !busy, onClick = { export.launch(portableBackupName()) }) { Text("Back up") }
         OutlinedButton(enabled = !busy, onClick = { importer.launch(arrayOf("*/*")) }) { Text("Restore") }
