@@ -1,0 +1,93 @@
+name: Beta acceptance (signed upgrade)
+on:
+  workflow_dispatch:
+    inputs:
+      verification_run:
+        description: 'Successful Publish BookGoblin Update verify-only run ID on this main commit'
+        required: true
+        type: string
+      baseline_build:
+        description: 'Published stable build 62 or later'
+        required: true
+        default: '62'
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  signed-upgrade:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 35]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Retrieve verified production candidate and published baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERIFY_RUN: ${{ inputs.verification_run }}
+          BASELINE: ${{ inputs.baseline_build }}
+        run: |
+          set -euo pipefail
+          [[ "$VERIFY_RUN" =~ ^[1-9][0-9]{0,19}$ ]]
+          [[ "$BASELINE" =~ ^[1-9][0-9]{0,8}$ ]]
+          test "$BASELINE" -ge 62
+          mkdir -p "$RUNNER_TEMP/acceptance/old" "$RUNNER_TEMP/acceptance/new"
+          cd "$RUNNER_TEMP/acceptance"
+          gh api "repos/$GH_REPO/actions/runs/$VERIFY_RUN" > run.json
+          jq -e --arg sha "$GITHUB_SHA" --arg repo "$GH_REPO" \
+            '.conclusion == "success" and .head_branch == "main" and .head_sha == $sha and .event == "workflow_dispatch" and .path == ".github/workflows/android-release.yml" and .head_repository.full_name == $repo' run.json > /dev/null
+          gh run download "$VERIFY_RUN" -n BookGoblin-release-verification -D new
+          gh release view "android-build-$BASELINE" --json isDraft,isPrerelease | jq -e '.isDraft == false and .isPrerelease == false'
+          gh release download "android-build-$BASELINE" --pattern BookGoblin-Android.apk --dir old
+          gh release download "android-build-$BASELINE" --pattern BookGoblin-Android.apk.sha256 --dir old
+          for dir in old new; do
+            expected=$(awk 'NR == 1 {print $1}' "$dir/BookGoblin-Android.apk.sha256")
+            [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+            actual=$(sha256sum "$dir/BookGoblin-Android.apk" | cut -d' ' -f1)
+            test "$actual" = "$expected"
+          done
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          test -x "$tools/apksigner" || sdkmanager 'build-tools;35.0.0' >/dev/null
+          for dir in old new; do
+            "$tools/apksigner" verify --verbose --print-certs "$dir/BookGoblin-Android.apk" > "$dir/signature.txt"
+            test "$(python3 "$GITHUB_WORKSPACE/scripts/apk_signer_fingerprint.py" "$dir/signature.txt")" = '1b21e9eb78099aedbd6947c94303dbe6320de8accc69ca075477f59f68b212a3'
+            "$tools/aapt" dump badging "$dir/BookGoblin-Android.apk" > "$dir/badging.txt"
+            grep -q "^package: name='com.bookgoblin' " "$dir/badging.txt"
+          done
+          grep -q "versionCode='$BASELINE'" old/badging.txt
+          candidate=$(sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p" new/badging.txt)
+          [[ "$candidate" =~ ^[1-9][0-9]{0,8}$ ]]
+          test "$candidate" -gt "$BASELINE"
+          ! grep -q '^application-debuggable' new/badging.txt
+          printf 'Baseline %s → candidate %s, verification run %s, commit %s\n' "$BASELINE" "$candidate" "$VERIFY_RUN" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test signed replacement and offline relaunch
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            set -o pipefail; python3 scripts/test_signed_upgrade.py "$RUNNER_TEMP/acceptance/old/BookGoblin-Android.apk" "$RUNNER_TEMP/acceptance/new/BookGoblin-Android.apk" --modern | tee acceptance-result.txt
+      - name: Upload acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: beta-acceptance-api-${{ matrix.api }}
+          path: |
+            acceptance-result.txt
+            ${{ runner.temp }}/acceptance/old/badging.txt
+            ${{ runner.temp }}/acceptance/new/badging.txt
+            ${{ runner.temp }}/acceptance/run.json
+          if-no-files-found: warn
