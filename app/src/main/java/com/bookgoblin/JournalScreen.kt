@@ -72,13 +72,31 @@ import java.time.YearMonth
         if(remove) AlertDialog(onDismissRequest={remove=false},title={Text("Delete note?")},confirmButton={TextButton(onClick={currentBook?.let{onUpdate(it.id,it.journal.filterNot{n->n.id==note.id})};active=null;remove=false}){Text("Delete")}},dismissButton={TextButton(onClick={remove=false}){Text("Cancel")}})
     } else {
         LazyColumn(Modifier.fillMaxSize().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            item { TextButton(onClick=onBack){Text("← Back")};SectionTitle("Scriptorium");Text(books.find{it.id==bookId}?.title ?: "All book notebooks",color=Muted)
-                OutlinedTextField(query,{query=it},Modifier.fillMaxWidth(),label={Text("Search notes, books and tags")})
-                TextButton(onClick={choose=true}){Text("+ New note")}
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    LibraryHeading("Scriptorium", books.find { it.id == bookId }?.title ?: "Your reading notebooks", Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Search notes, books and tags") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                    trailingIcon = { if (query.isNotBlank()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear search") } })
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { choose = true }, enabled = books.any { bookId == null || it.id == bookId }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("New journal entry")
+                }
             }
             val scoped=books.filter{bookId==null || it.id==bookId}
             val notes=scoped.flatMap{b->b.journal.map{b to it}}.filter{(b,n)->listOf(b.title,n.title,n.tags,n.reference,if(n.spoiler) "" else n.body).any{it.contains(query,true)}}.sortedWith(compareByDescending<Pair<Book,JournalNote>>{it.second.pinned}.thenByDescending{it.second.updated})
-            items(notes,key={it.first.id+it.second.id}){(b,n)->Surface(color=Panel,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth().clickable{owner=b.id;active=n.id;preview=false;reveal=false}){Column(Modifier.padding(12.dp)){Text((if(n.pinned)"★ " else "")+n.title.ifBlank{"Untitled"},fontWeight=FontWeight.Bold);Text(b.title+" · "+n.reference,color=Muted);Text(if(n.spoiler)"Spoiler hidden" else n.body.take(140),maxLines=3,overflow=TextOverflow.Ellipsis);Text(n.tags,color=Orange)}}}
+            if (notes.isEmpty()) item {
+                Surface(color = Panel, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, ShelfLine)) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(if (query.isBlank()) "A blank page" else "No matching entries", style = MaterialTheme.typography.titleLarge)
+                        Text(if (query.isBlank()) "Save a thought, quotation or reflection from your reading." else "Try another search or clear the query.", color = Muted)
+                    }
+                }
+            }
+            items(notes,key={it.first.id+it.second.id}){(b,n)->Surface(color=Panel,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,ShelfLine),modifier=Modifier.fillMaxWidth().clickable{owner=b.id;active=n.id;preview=false;reveal=false}){Column(Modifier.padding(12.dp)){Text((if(n.pinned)"★ " else "")+n.title.ifBlank{"Untitled"},fontWeight=FontWeight.Bold);Text(b.title+" · "+n.reference,color=Muted);Text(if(n.spoiler)"Spoiler hidden" else n.body.take(140),maxLines=3,overflow=TextOverflow.Ellipsis);Text(n.tags,color=Orange)}}}
             items(scoped.filter{it.notes.isNotBlank() && it.journal.none{n->n.title=="Legacy notes"}}){b->TextButton(onClick={create(b,b.notes,"Legacy notes")}){Text("Copy existing notes: "+b.title)}}
         }
         if(choose) AlertDialog(onDismissRequest={choose=false},title={Text("New journal note")},text={Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState())){
