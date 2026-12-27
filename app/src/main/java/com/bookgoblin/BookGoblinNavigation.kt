@@ -127,7 +127,7 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     }
     val coverContext = LocalContext.current.applicationContext
     var backupWarning by remember { mutableStateOf("") }
-    val updateState = remember { UpdateCheckState() }
+    val updateState = remember { UpdateCheckState(coverContext) }
     val isolatedPilot = coverContext.packageName == "com.bookgoblin.enginepilot"
     LaunchedEffect(Unit) { if (!isolatedPilot) updateState.check(coverContext) }
     LaunchedEffect(Unit) {
