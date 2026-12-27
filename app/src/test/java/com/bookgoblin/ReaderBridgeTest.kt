@@ -14,4 +14,17 @@ class ReaderBridgeTest {
     }
     @Test(expected = IllegalArgumentException::class)
     fun rejectsEmptyFile() { ReaderBridge.fileId(byteArrayOf().inputStream()) }
+
+    @Test fun previewRequiresExactLinkNonceProtocolAndTrustedReader() {
+        val id = "a".repeat(64)
+        val nonce = "e6884348-54c5-45d7-b5f1-d8258fbcc900"
+        val other = "b".repeat(64)
+        assertTrue(validPreviewResponse(true, id, id, nonce, 1, id, nonce))
+        assertFalse(validPreviewResponse(false, id, id, nonce, 1, id, nonce))
+        assertFalse(validPreviewResponse(true, other, id, nonce, 1, id, nonce))
+        assertFalse(validPreviewResponse(true, null, id, nonce, 1, id, nonce))
+        assertFalse(validPreviewResponse(true, id, id, nonce, 1, other, nonce))
+        assertFalse(validPreviewResponse(true, id, id, nonce, 1, id, "wrong"))
+        assertFalse(validPreviewResponse(true, id, id, nonce, 2, id, nonce))
+    }
 }
