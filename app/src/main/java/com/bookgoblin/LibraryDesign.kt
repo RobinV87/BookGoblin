@@ -84,8 +84,9 @@ internal fun LibraryHome(
     val reading = remember(books) { currentShelf(books) }
     val recent = remember(books) { books.asReversed().take(12) }
     val next = reading.firstOrNull()
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
-        Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 28.dp),
+        Modifier.widthIn(max = 840.dp).fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
@@ -153,6 +154,7 @@ internal fun LibraryHome(
             }
         }
         item { artworkNotice() }
+    }
     }
 }
 
