@@ -19,12 +19,24 @@ PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4
 BOOKS = [
     dict(id="upgrade-owned", title="Upgrade Fixture Alpha", author="Fixture Author",
          type="Book", status="Reading", progress=37, total=200, notes="Preserve these notes",
-         cover=COVER, coverLocked=True, favorite=True, ownedFormats=["Physical"],
+         cover=COVER, coverLocked=True, favorite=True, ownedFormats=["Paperback"],
          history=[dict(date="2026-01-01", amount=37, unit="pages")],
-         journal=[dict(id="fixture-note", title="Journal", body="Keep this", updated=123456)]),
+         journal=[dict(id="fixture-note", title="Journal", body="Keep this", reference="Page 37", tags="fixture", pinned=True, spoiler=True, updated=123456)]),
     dict(id="upgrade-wish", title="Upgrade Fixture Beta", author="Fixture Author",
          type="Book", status="Want to read", wanted=True, priority="High")
 ]
+
+def add_modern_fixture():
+    # A whole-book-only entity must survive exactly, but stay behind the shield.
+    entity = "e6884348-54c5-45d7-b5f1-d8258fbcc900"
+    BOOKS[0]["codex"] = json.dumps(dict(
+        format="goblin-journal", version=1, journalId=BOOKS[0]["id"],
+        records=[dict(id=entity, entityId=entity, entityName="Fixture character",
+                      kind="entity", text="Fixture character", wholeBookOnly=True,
+                      boundary=None, sourceLocator="", excerpt="", created=123456,
+                      modified=123456, deleted=False, label="Character")]),
+        separators=(",", ":"))
+
 
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True).strip()
@@ -89,7 +101,12 @@ def verify_db(work):
     assert ET.parse(work / "after.xml").find("./int[@name='analyticsPageGoal']").get("value") == "42"
 
 def main():
-    old, candidate = sys.argv[1:]
+    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] != "--modern"):
+        raise SystemExit("Usage: test_signed_upgrade.py OLD.apk NEW.apk [--modern]")
+    old, candidate = sys.argv[1:3]
+    assert shell("getprop", "ro.kernel.qemu") == "1" or shell("getprop", "ro.boot.qemu") == "1", "Only a disposable Android emulator is supported"
+    if len(sys.argv) == 4:
+        add_modern_fixture()
     adb("root")
     adb("wait-for-device")
     assert shell("id -u") == "0", "Requires disposable rootable emulator"
@@ -135,6 +152,8 @@ def main():
         stop()
         assert "Success" in adb("install", "-r", candidate)
         assert shell("stat -c %u " + ROOT) == uid
+        shell("svc", "wifi", "disable")
+        shell("svc", "data", "disable")
         launch()
         check_ui()
         stop()
@@ -143,7 +162,7 @@ def main():
         check_ui()
         stop()
         verify_db(work)
-    print("Signed in-place upgrade preserved fixture library, cover, goal and relaunch")
+    print("Signed in-place upgrade preserved fixture library, journal, cover, goal and relaunch with Wi-Fi and cellular data disabled")
 
 if __name__ == "__main__":
     main()
