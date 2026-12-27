@@ -1,6 +1,6 @@
-# BookGoblin beta acceptance — Phase 1
+# BookGoblin beta acceptance
 
-Status: implementation in review. A green build is not device acceptance.
+Status: stable bridge and Reader beta.3 published; beta.1 candidate preparation. A green build is not device acceptance.
 
 ## A. Stable bridge (required before any beta)
 
@@ -64,3 +64,24 @@ Additional JVM regressions cover 1,000-record portable archive roundtrip, preser
 - At preparation, published BookGoblin was still 0.2.62 and Reader beta.2. Publication, new Phase 4 automated tests, physical acceptance and signed beta upgrade remain pending.
 
 Record actual outcomes instead of checking off planned tests. Never use a personal library for the rooted emulator fixture.
+
+
+## Phase 5 — first beta publication
+
+Confirmed on 2026-12-27:
+- [x] BookGoblin 0.2.63 stable bridge published: https://github.com/RobinV87/BookGoblin/releases/tag/android-build-63
+- [x] Stable bridge main CI: https://github.com/RobinV87/BookGoblin/actions/runs/52143980149
+- [x] GoblinReader beta.3 published: https://github.com/RobinV87/GoblinReader/releases/tag/v0.1.0-beta.3
+- [x] Phase 4 test implementation merged and main CI successful.
+- [ ] Beta candidate main CI, signed verification and both emulator tests.
+- [ ] Physical-device acceptance (user must record actual results).
+
+After merging the beta version commit, follow this sequence:
+1. Confirm Automatic Code Testing succeeds on that exact main commit.
+2. Run Publish BookGoblin Update on main with Verify only checked; engine verification and tester ZIP unchecked. Do not enter an acceptance run ID yet.
+3. Run Beta acceptance (signed upgrade) on main with the successful verification run ID and baseline_build 63. Both API jobs must pass. Each now saves the tested APK SHA-256, verification run ID, baseline and exact commit.
+4. Complete and record real-device smoke checks on the signed verification APK, including backup, update channel, Reader preview and spoiler boundary. Keep the stable bridge available; do not uninstall to downgrade.
+5. Run Publish BookGoblin Update on main with Verify only unchecked, engine verification and tester ZIP unchecked, and acceptance_run set to the successful Beta acceptance workflow run ID (not the verification run ID).
+6. The release workflow checks both acceptance manifests, the successful same-commit verification run, APK digest, alignment, package/version and signing continuity. It publishes the exact tested signed APK as a GitHub prerelease. It never signs another copy for this beta publication. Beta tag pushes without a manual acceptance run are rejected.
+
+If main changes, a candidate is rebuilt, the artifact expires, or the version allocation becomes stale, repeat verification and acceptance. No bypass or relabeling. Device/provider checks are still manual and are not represented by the emulator pass.
