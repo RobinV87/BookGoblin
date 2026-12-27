@@ -79,8 +79,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            set -o pipefail
-            python3 scripts/test_signed_upgrade.py "$RUNNER_TEMP/acceptance/old/BookGoblin-Android.apk" "$RUNNER_TEMP/acceptance/new/BookGoblin-Android.apk" --modern | tee acceptance-result.txt
+            set -o pipefail; python3 scripts/test_signed_upgrade.py "$RUNNER_TEMP/acceptance/old/BookGoblin-Android.apk" "$RUNNER_TEMP/acceptance/new/BookGoblin-Android.apk" --modern | tee acceptance-result.txt
       - name: Upload acceptance evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
