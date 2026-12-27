@@ -30,7 +30,7 @@ internal fun OptionsScreen(backupWarning: String, available: PublicBuild?, onOpe
                 OptionRow(Icons.Default.Backup, "Backup & restore", if (backupWarning.isBlank()) "Local snapshots and portable backups" else "Automatic backup needs attention") { onOpen("OptionsBackup") }
                 if (syncAvailable() && context is android.app.Activity) {
                     HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                    OptionRow(Icons.Default.Sync, "GoblinSync", "Encrypted vault backup and recovery") { openSync(context) }
+                    OptionRow(Icons.Default.Sync, "GoblinSync", "Local, NAS, Drive and optional self-hosted vaults") { openSync(context) }
                 }
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 OptionRow(Icons.Default.MenuBook, "Artwork manager", "Scan and repair missing covers") { onOpen("OptionsArtwork") }
