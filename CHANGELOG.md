@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Ecosystem readiness
+- Show companion installation, trust and compatibility status before opening a linked Reader book or Codex; preserve independent offline library and journals.
+- Reader reading percentage is now informational, not an automatic change to the manually logged page or spoiler boundary. Log the actual page for the edition you own.
+- Clarify local, NAS, Drive and self-hosted GoblinSync choices and which data must be recovered separately.
+
 ### The Library Reimagined
 - Reading-first dashboard with the current book, daily reading/listening goals and recently added covers.
 - Persistent grid/list browsing, quick reading-status filters, clearer search and empty states.
