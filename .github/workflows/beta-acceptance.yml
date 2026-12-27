@@ -7,7 +7,7 @@ on:
         required: true
         type: string
       baseline_build:
-        description: 'Published stable build to upgrade from (e.g. 62)'
+        description: 'Published stable build 62 or later'
         required: true
         default: '62'
         type: string
@@ -35,6 +35,7 @@ jobs:
           set -euo pipefail
           [[ "$VERIFY_RUN" =~ ^[1-9][0-9]{0,19}$ ]]
           [[ "$BASELINE" =~ ^[1-9][0-9]{0,8}$ ]]
+          test "$BASELINE" -ge 62
           mkdir -p "$RUNNER_TEMP/acceptance/old" "$RUNNER_TEMP/acceptance/new"
           cd "$RUNNER_TEMP/acceptance"
           gh api "repos/$GH_REPO/actions/runs/$VERIFY_RUN" > run.json
@@ -79,7 +80,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
             set -o pipefail
-            python3 scripts/test_signed_upgrade.py "$RUNNER_TEMP/acceptance/old/BookGoblin-Android.apk" "$RUNNER_TEMP/acceptance/new/BookGoblin-Android.apk" | tee acceptance-result.txt
+            python3 scripts/test_signed_upgrade.py "$RUNNER_TEMP/acceptance/old/BookGoblin-Android.apk" "$RUNNER_TEMP/acceptance/new/BookGoblin-Android.apk" --modern | tee acceptance-result.txt
       - name: Upload acceptance evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
