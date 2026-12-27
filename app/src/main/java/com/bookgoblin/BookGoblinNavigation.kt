@@ -103,6 +103,9 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     var ratingFilter by remember { mutableStateOf("Any") }
     var sort by remember { mutableStateOf("Recently added") }
     var filtersOpen by remember { mutableStateOf(false) }
+    var listShelf by remember { mutableStateOf(prefs.getBoolean("ui_library_list", false)) }
+    val shelfGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val shelfListState = androidx.compose.foundation.lazy.rememberLazyListState()
     fun clearFilters() { filter = "All"; listFilter = "All lists"; authorFilter = "Any"; genreFilter = "Any"; yearFilter = "Any"; statusFilter = "Any"; seriesFilter = "Any"; ratingFilter = "Any" }
     var confirmDelete by remember { mutableStateOf(false) }
     fun reviewEntryMetadata(items: List<Book>) {
@@ -166,32 +169,47 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     val book = books.find { it.id == selected }
     BackHandler(enabled = screen.startsWith("Options") && screen != "Options" || screen == "Edit" || screen == "Detail" || screen == "Author" || screen == "Series" || screen == "Collection" || (screen == "AnalyticsResults" || screen == "HoardValue")) { if (screen == "OptionsArtwork") screen = artworkReturn else if (screen.startsWith("Options")) { scanOnEntry = false; entryMetadataIds = emptySet(); screen = "Options" } else if (screen == "Collection") screen = "Home" else if ((screen == "AnalyticsResults" || screen == "HoardValue")) screen = "Stats" else if (screen == "Edit" && wishlistMode) { wishlistMode = false; suggestedBook = null; screen = "Wishlist" } else screen = if (screen == "Series") "Detail" else if (screen == "Author") authorReturn else if (screen == "Edit" && book != null) "Detail" else if (screen == "Detail") detailReturn else "Library" }
     Scaffold(containerColor = Background, bottomBar = {
-        if (screen !in listOf("Edit", "Detail", "Journal")) NavigationBar(containerColor = Color(0xFF161616)) {
+        if (screen !in listOf("Edit", "Detail", "Journal")) NavigationBar(containerColor = Panel) {
             listOf("Home", "Library", "Add", "Stats", "Options").forEach { tab ->
                 val icon = when (tab) { "Home" -> Icons.Default.Home; "Library" -> Icons.Default.MenuBook; "Add" -> Icons.Default.AddCircle; "Options" -> Icons.Default.Settings; else -> Icons.Default.BarChart }
-                NavigationBarItem(selected = screen == tab || (tab == "Stats" && (screen == "AnalyticsResults" || screen == "HoardValue")) || (tab == "Options" && screen.startsWith("Options")), onClick = { detailReturn = "Library"; if (tab == "Add") { selected = null; screen = "Edit" } else screen = tab }, icon = { if (tab == "Options" && updateState.available != null) UpdateBeacon() else Icon(icon, contentDescription = null) }, label = { Text(tab, color = if (tab == "Options" && updateState.available != null) Orange else Color.Unspecified) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Orange, selectedTextColor = Orange, indicatorColor = Panel))
+                NavigationBarItem(selected = screen == tab || (tab == "Home" && screen in listOf("Collection", "Wishlist", "Authors")) || (tab == "Stats" && (screen == "AnalyticsResults" || screen == "HoardValue")) || (tab == "Options" && screen.startsWith("Options")), onClick = { detailReturn = "Library"; if (tab == "Add") { selected = null; suggestedBook = null; wishlistMode = false; scanOnEntry = false; screen = "Edit" } else screen = tab }, icon = { if (tab == "Options" && updateState.available != null) UpdateBeacon() else Icon(icon, contentDescription = null) }, label = { Text(tab, color = if (tab == "Options" && updateState.available != null) Orange else Color.Unspecified) }, colors = NavigationBarItemDefaults.colors(selectedIconColor = Orange, selectedTextColor = Orange, indicatorColor = Color(0xFF493622)))
             }
         }
     }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (screen) {
-                "Home" -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    item { Hero() }
-                    if (showArtworkNotice) item { Box(Modifier.padding(horizontal = 16.dp)) { MissingArtworkNotice(missingArtwork.size, { dismissedArtwork = missingArtwork }, { artworkReturn = "Home"; screen = "OptionsArtwork" }) } }
-                    item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("My Library", "Books, manga & comics", Icons.Default.MenuBook, Modifier.weight(1f), true) { filter = "All"; screen = "Library" }; HomeTile("My Collection", "Physical & digital", Icons.Default.LibraryBooks, Modifier.weight(1f)) { screen = "Collection" } } }
-                    item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Add a book", "Grow your hoard", Icons.Default.LibraryAdd, Modifier.weight(1f)) { selected = null; screen = "Edit" }; HomeTile("Stats", "Your reading progress", Icons.Default.BarChart, Modifier.weight(1f)) { screen = "Stats" } } }
-                    item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Scriptorium", "${books.sumOf { it.journal.size }} notes", Icons.Default.Edit, Modifier.weight(1f)) { journalBook = null; screen = "Journal" }; HomeTile("Wishlist", "${wishlist.size} wanted", Icons.Default.FavoriteBorder, Modifier.weight(1f)) { screen = "Wishlist" } } }
-                    item { Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { HomeTile("Favorite Authors", "${favoriteAuthors.size} favorites", Icons.Default.Person, Modifier.weight(1f)) { screen = "Authors" }; HomeTile("Scan ISBN", "Scan a book barcode", Icons.Default.Search, Modifier.weight(1f)) { selected = null; suggestedBook = null; wishlistMode = false; scanOnEntry = true; screen = "Edit" } } }
-                    item { Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) { SectionTitle("Currently reading"); Spacer(Modifier.weight(1f)); TextButton(onClick = { filter = "All"; screen = "Library" }) { Text("VIEW ALL") } } }
-                    val reading = books.filter { it.status == "Reading" }
-                    if (reading.isEmpty()) item { Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Panel, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Color(0xFF40372F))) { Column(Modifier.padding(20.dp)) { Text("Your next adventure awaits", fontWeight = FontWeight.Bold); Text("Add a book and mark it as Reading to see it here.", color = Muted, fontSize = 13.sp); TextButton(onClick = { selected = null; screen = "Edit" }) { Text("ADD A BOOK  →") } } } }
-                    items(reading, key = { it.id }) { b -> Box(Modifier.padding(horizontal = 16.dp)) { BookRow(b) { selected = b.id; screen = "Detail" } } }
-                }
-                "Collection" -> OwnershipCollection(books, onBack = { screen = "Home" }, onOpen = { selected = it.id; screen = "Detail" })
+                "Home" -> LibraryHome(
+                    books = books, wishlistCount = wishlist.size, favoriteAuthorsCount = favoriteAuthors.size,
+                    pageGoal = prefs.getInt("analyticsPageGoal", 20).coerceIn(1, 10000),
+                    minuteGoal = prefs.getInt("analyticsMinuteGoal", 30).coerceIn(1, 10000),
+                    onOpen = { detailReturn = "Home"; selected = it.id; screen = "Detail" },
+                    onLibrary = { clearFilters(); query = ""; screen = "Library" },
+                    onReading = { clearFilters(); query = ""; statusFilter = "Reading"; screen = "Library" },
+                    onAdd = { selected = null; suggestedBook = null; wishlistMode = false; scanOnEntry = false; screen = "Edit" },
+                    onScan = { selected = null; suggestedBook = null; wishlistMode = false; scanOnEntry = true; screen = "Edit" },
+                    onCollection = { screen = "Collection" },
+                    onJournal = { journalBook = null; screen = "Journal" },
+                    onWishlist = { screen = "Wishlist" }, onAuthors = { screen = "Authors" },
+                    onStats = { screen = "Stats" },
+                    artworkNotice = {
+                        if (showArtworkNotice) MissingArtworkNotice(missingArtwork.size, { dismissedArtwork = missingArtwork }, { artworkReturn = "Home"; screen = "OptionsArtwork" })
+                    }
+                )
+                "Collection" -> OwnershipCollection(books, onBack = { screen = "Home" }, onOpen = { detailReturn = "Collection"; selected = it.id; screen = "Detail" })
                 "Library" -> Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-                    Spacer(Modifier.height(20.dp)); Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("YOUR COLLECTION", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp); SectionTitle("My Library") }; IconButton(onClick = { selected = null; screen = "Edit" }) { Icon(Icons.Default.AddCircle, "Add a book", tint = Orange, modifier = Modifier.size(30.dp)) } }
+                    Spacer(Modifier.height(18.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LibraryHeading("My library", "${books.size} titles in your collection", Modifier.weight(1f))
+                        FilledTonalIconButton(onClick = { selected = null; suggestedBook = null; wishlistMode = false; scanOnEntry = false; screen = "Edit" }) {
+                            Icon(Icons.Default.Add, "Add a book")
+                        }
+                    }
                     if (showArtworkNotice) MissingArtworkNotice(missingArtwork.size, { dismissedArtwork = missingArtwork }, { artworkReturn = "Library"; screen = "OptionsArtwork" })
-                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 12.dp), singleLine = true, placeholder = { Text("Search your collection") }, leadingIcon = { Icon(Icons.Default.Search, null) }, shape = RoundedCornerShape(14.dp))
+                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), singleLine = true,
+                        label = { Text("Search your collection") }, leadingIcon = { Icon(Icons.Default.Search, null) },
+                        trailingIcon = { if (query.isNotBlank()) IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "Clear search") } },
+                        shape = RoundedCornerShape(14.dp))
+                    ShelfStatusChips(statusFilter) { statusFilter = it }
                     val customLists = books.flatMap { tags(it.lists) }.distinctBy { it.lowercase() }.sorted()
                     val active = listOf(filter != "All", listFilter != "All lists", authorFilter != "Any", genreFilter != "Any", yearFilter != "Any", statusFilter != "Any", seriesFilter != "Any", ratingFilter != "Any").count { it }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -232,9 +250,26 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
                         "Series order" -> matches.sortedWith(compareBy<Book> { it.series.ifBlank { "\uffff" }.lowercase() }.thenBy { if (it.seriesNumber == 0) Int.MAX_VALUE else it.seriesNumber }.thenBy { it.title.lowercase() })
                         else -> matches.asReversed()
                     }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("${visible.size} of ${books.size} books", color = Muted, fontSize = 12.sp); Spacer(Modifier.weight(1f)); if (active > 0 || query.isNotBlank()) TextButton(onClick = { clearFilters(); query = "" }) { Text("Clear") } }
-                    if (visible.isEmpty()) Empty(if (books.isEmpty()) "Your library is empty. Tap Add to start your hoard." else "No matching books found.")
-                    LazyVerticalGrid(columns = GridCells.Adaptive(105.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 16.dp)) { items(visible, key = { it.id }) { b -> BookCard(b) { selected = b.id; screen = "Detail" } } }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Text("${visible.size} of ${books.size} books", color = Muted, fontSize = 12.sp); Spacer(Modifier.weight(1f)); if (active > 0 || query.isNotBlank()) TextButton(onClick = { clearFilters(); query = "" }) { Text("Clear") }; IconButton(onClick = { listShelf = !listShelf; prefs.edit().putBoolean("ui_library_list", listShelf).apply() }) { Icon(if (listShelf) Icons.Default.GridView else Icons.Default.ViewList, if (listShelf) "Switch to cover grid" else "Switch to list view", tint = Brass) } }
+                    if (visible.isEmpty()) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Icon(Icons.Default.MenuBook, null, tint = Brass, modifier = Modifier.size(36.dp))
+                            Text(if (books.isEmpty()) "Your shelves are waiting" else "No matching books", style = MaterialTheme.typography.titleLarge)
+                            Text(if (books.isEmpty()) "Add a book to begin your collection." else "Try clearing the search or filters.", color = Muted)
+                            OutlinedButton(onClick = { if (books.isEmpty()) { selected = null; suggestedBook = null; wishlistMode = false; scanOnEntry = false; screen = "Edit" } else { clearFilters(); query = "" } }) {
+                                Text(if (books.isEmpty()) "Add a book" else "Clear filters")
+                            }
+                        }
+                    } else if (listShelf) {
+                        LazyColumn(Modifier.weight(1f), state = shelfListState, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
+                            items(visible, key = { it.id }) { b -> ShelfListRow(b) { detailReturn = "Library"; selected = b.id; screen = "Detail" } }
+                        }
+                    } else {
+                        LazyVerticalGrid(columns = GridCells.Adaptive(116.dp), modifier = Modifier.weight(1f), state = shelfGridState,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+                            items(visible, key = { it.id }) { b -> BookCard(b) { detailReturn = "Library"; selected = b.id; screen = "Detail" } }
+                        }
+                    }
                 }
                 "Journal" -> JournalScreen(books, journalBook, onBack = { screen = if (journalBook == null) "Home" else "Detail" }, onUpdate = { id, notes -> val next = books.map { if (it.id == id) it.copy(journal = notes) else it }; persist(next); books = next })
                 "Wishlist" -> WishlistScreen(wishlist, wishlistMessage, onAuthor = { name -> authorReturn = "Wishlist"; authorPage = name; screen = "Author" }, onAdd = { wishlistMode = true; suggestedBook = null; selected = null; screen = "Edit" }, onChange = { entry -> saveWishlist(wishlist.map { if (it.id == entry.id) entry else it }) }, onRemove = { entry -> saveWishlist(wishlist.filterNot { it.id == entry.id }) }, onAcquire = { entry ->
