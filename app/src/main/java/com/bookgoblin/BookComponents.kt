@@ -111,7 +111,20 @@ import java.time.YearMonth
         if (coverData != null) AsyncImage(model = coverData, contentDescription = "Cover of ${b.title}", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
     }
 }
-@Composable internal fun BookCard(b: Book, click: () -> Unit) { Column(Modifier.fillMaxWidth().clickable(onClick = click)) { Cover(b, Modifier.fillMaxWidth().aspectRatio(.68f)); Spacer(Modifier.height(8.dp)); Text(b.title, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis); Text(b.author.ifBlank { "Unknown author" }, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) } }
+@Composable internal fun BookCard(b: Book, click: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = click), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Cover(b, Modifier.fillMaxWidth().aspectRatio(.68f))
+        Spacer(Modifier.height(2.dp))
+        Text(b.title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(b.author.ifBlank { "Unknown author" }, color = Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!b.wanted) {
+            Text(b.status, color = if (b.status == "Finished") Moss else Brass, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (b.status == "Reading" && b.total > 0) LinearProgressIndicator(
+                progress = { (b.progress.toFloat() / b.total).coerceIn(0f,1f) },
+                modifier = Modifier.fillMaxWidth().height(4.dp), color = Brass, trackColor = ShelfLine)
+        }
+    }
+}
 @Composable internal fun BookRow(b: Book, click: () -> Unit) { Surface(Modifier.fillMaxWidth().clickable(onClick = click), shape = RoundedCornerShape(14.dp), color = Panel, border = BorderStroke(1.dp, Color(0xFF40372F))) { Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) { Cover(b, Modifier.width(68.dp).height(96.dp)); Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) { Text(b.title, fontWeight = FontWeight.Bold); Text(b.author.ifBlank { "Unknown author" }, color = Muted); Spacer(Modifier.height(10.dp)); LinearProgressIndicator(progress = { if (b.total > 0) (b.progress.toFloat() / b.total).coerceIn(0f, 1f) else 0f }, modifier = Modifier.fillMaxWidth().height(6.dp), color = Orange); Text(if (b.total > 0) "${b.progress} / ${b.total}" else "${b.progress} logged", color = Muted, fontSize = 12.sp) }; Icon(Icons.Default.ChevronRight, null, tint = Orange) } } }
 
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The Library Reimagined
+- Reading-first dashboard with the current book, daily reading/listening goals and recently added covers.
+- Persistent grid/list browsing, quick reading-status filters, clearer search and empty states.
+- Refined book details, Scriptorium, reading insights and warm library-wide visual identity. Existing library and update data are preserved.
+
 ### Beta foundation
 - Added a persistent Stable / Beta update channel. Stable remains the default for existing installations; Beta is opt-in and includes newer stable releases. Channel changes never downgrade or erase library data.
 - Release candidates now bind the Android versionCode and release name to the same tested commit. This is a stable bridge update, not the first beta.

@@ -37,7 +37,7 @@ internal fun BookDetailScreen(
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            Text("BOOK DETAILS", color = Muted, fontSize = 11.sp, letterSpacing = 2.sp, modifier = Modifier.weight(1f))
+            Text("Book details", color = Ink, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "Edit book") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More options") }
@@ -50,10 +50,10 @@ internal fun BookDetailScreen(
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
-                    Cover(book, Modifier.width(110.dp).height(165.dp))
+                    Cover(book, Modifier.width(116.dp).aspectRatio(.68f))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         if (book.series.isNotBlank()) Text(book.series + if (book.seriesNumber > 0) " · #"+book.seriesNumber else "", color = Orange, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onSeries))
-                        Text(book.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(book.title, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Serif), color = Ink)
                         Text(book.author.ifBlank { "Unknown author" }, color = Orange, modifier = Modifier.clickable(enabled = book.author.isNotBlank(), onClick = onAuthor))
                         Text(listOfNotNull(book.type, book.year.takeIf { it > 0 }?.toString(), book.total.takeIf { it > 0 }?.let { "$it $unit" }).joinToString(" · "), color = Muted, fontSize = 12.sp)
                         Text(if (book.rating > 0) "★".repeat(book.rating.coerceIn(0,5)) + "☆".repeat(5-book.rating.coerceIn(0,5)) else "Not rated", color = if (book.rating > 0) Orange else Muted, fontSize = 13.sp)
@@ -63,10 +63,10 @@ internal fun BookDetailScreen(
                 }
             }
             item {
-                Surface(color = Panel, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                Surface(color = Panel, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth(), border = androidx.compose.foundation.BorderStroke(1.dp, ShelfLine)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Reading progress", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(if (book.type == "Audiobook") "Listening progress" else "Reading progress", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                             Text(if (book.total > 0) "${(fraction * 100).toInt()}%" else "—", color = Orange, style = MaterialTheme.typography.titleLarge)
                         }
                         if (book.total > 0) LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().height(6.dp), color = Orange)
@@ -76,14 +76,20 @@ internal fun BookDetailScreen(
                         }
                         if (readerFraction != null) Text("GoblinReader: ${(readerFraction * 100).toInt()}% · estimated page progress", color = Muted, fontSize = 12.sp)
                         Button(onClick = { progressDialog = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) {
-                            Text(when(book.status) { "Want to read" -> "Start reading"; "On hold" -> "Resume reading"; "Finished" -> "Update progress"; else -> "Continue reading" })
+                            Text(when(book.status) { "Want to read" -> "Start reading"; "On hold" -> "Resume reading"; else -> "Log progress" })
                         }
                     }
                 }
             }
             if (book.type != "Audiobook" && !book.wanted) item { ReaderLinkPanel(book.id, book.title, book.author, book.isbn, book.total) }
             item {
-                OutlinedButton(onClick = { codexOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Living Codex · manual journal") }
+                Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(), border = androidx.compose.foundation.BorderStroke(1.dp, ShelfLine)) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Your reading companions", style = MaterialTheme.typography.titleMedium)
+                        OutlinedButton(onClick = onJournal, modifier = Modifier.fillMaxWidth()) { Text("Scriptorium · ${book.journal.size} notes") }
+                        OutlinedButton(onClick = { codexOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Open Living Codex") }
+                    }
+                }
             }
             item {
                 TabRow(selectedTabIndex = tab, containerColor = Background, contentColor = Orange) {
@@ -94,7 +100,7 @@ internal fun BookDetailScreen(
                 0 -> {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SectionTitle("About this book")
+                            LibrarySection("About this book")
                             Text(book.description.ifBlank { "No description saved." }, color = Muted, maxLines = if (expanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis)
                             if (book.description.isNotBlank()) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Show less" else "Read full synopsis") }
                             if (book.description.isBlank()) TextButton(onClick = onRefresh, enabled = !metadataBusy) { Text("Look up description") }
@@ -104,12 +110,16 @@ internal fun BookDetailScreen(
                     item {
                         HorizontalDivider()
                         Spacer(Modifier.height(12.dp))
-                        SectionTitle("Book information")
+                        LibrarySection("Edition details")
                         DetailFact("Format", book.type)
                         DetailFact("Published", book.year.takeIf { it > 0 }?.toString() ?: "Unknown")
                         DetailFact("Length", book.total.takeIf { it > 0 }?.let { "$it $unit" } ?: "Unknown")
                         DetailFact("Ownership", book.ownedFormats.sorted().joinToString(", ").ifBlank { "Not specified" })
                         if (book.isbn.isNotBlank()) DetailFact("ISBN", book.isbn)
+                        if (book.language.isNotBlank()) DetailFact("Language", bookLanguageName(book.language))
+                        if (book.publisher.isNotBlank()) DetailFact("Publisher", book.publisher)
+                        if (book.translator.isNotBlank()) DetailFact("Translator", book.translator)
+                        if (book.originalTitle.isNotBlank()) DetailFact("Original title", book.originalTitle)
                         if (book.genre.isNotBlank()) DetailFact("Genre", book.genre)
                         if (book.lists.isNotBlank()) DetailFact("Lists", book.lists)
                     }

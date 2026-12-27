@@ -23,9 +23,7 @@ internal fun OptionsScreen(backupWarning: String, available: PublicBuild?, onOpe
     val context = LocalContext.current
     val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "Unknown" }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("BOOKGOBLIN", color = Orange, fontSize = 11.sp, letterSpacing = 2.sp, fontWeight = FontWeight.Bold)
-        SectionTitle("Options")
-        Text("Manage your library and app.", color = Muted)
+        LibraryHeading("Settings", "Manage your library, backups and app.")
         Text("YOUR DATA", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
         Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
             Column {

@@ -47,10 +47,10 @@ import java.util.UUID
 import java.time.LocalDate
 import java.time.YearMonth
 
-internal val Orange = Color(0xFFFF7900)
-internal val Background = Color(0xFF101010)
-internal val Panel = Color(0xFF1B1B1B)
-internal val Muted = Color(0xFFC7BDB1)
+internal val Orange = Color(0xFFE9B573)
+internal val Background = Color(0xFF151310)
+internal val Panel = Color(0xFF211D18)
+internal val Muted = Color(0xFFC9BDAE)
 internal val ownershipFormats = listOf("Paperback", "Hardcover", "Physical (other)", "EPUB", "PDF", "Kindle", "Audiobook", "Other digital")
 internal val categories = listOf("Book", "Manga", "Comic", "Audiobook")
 internal val statuses = listOf("Want to read", "Reading", "Finished", "On hold")
