@@ -51,7 +51,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 @Composable
-internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, snapshot: ((File) -> Unit)?, persistAll: (List<Book>) -> Unit) {
+internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, snapshot: ((File) -> Unit)?, catalogueRequest: String? = null,
+    onCatalogueHandled: () -> Unit = {}, persistAll: (List<Book>) -> Unit) {
     var books by remember { mutableStateOf(initial.filterNot { it.wanted }) }
     var wishlist by remember { mutableStateOf(initial.filter { it.wanted }) }
     var wishlistMode by remember { mutableStateOf(false) }
@@ -92,6 +93,17 @@ internal fun App(initial: List<Book>, prefs: android.content.SharedPreferences, 
     val analyticsResultsScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     var journalBook by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(catalogueRequest) {
+        val requested = catalogueRequest ?: return@LaunchedEffect
+        if (books.any { it.id == requested }) {
+            detailReturn = "Library"
+            selected = requested
+            screen = "Detail"
+        } else if (wishlist.any { it.id == requested }) {
+            screen = "Wishlist"
+        }
+        onCatalogueHandled()
+    }
     var filter by remember { mutableStateOf("All") }
     var query by remember { mutableStateOf("") }
     var listFilter by remember { mutableStateOf("All lists") }
