@@ -3,6 +3,7 @@
 import base64
 import json
 import pathlib
+import re
 import sqlite3
 import subprocess
 import sys
@@ -45,8 +46,9 @@ def shell(*args):
     return adb("shell", *args)
 
 def launch():
+    shell("input", "keyevent", "KEYCODE_WAKEUP")
+    shell("wm", "dismiss-keyguard")
     shell("am", "start", "-W", "-n", PKG + "/.MainActivity")
-    time.sleep(4)
 
 def stop():
     shell("am", "force-stop", PKG)
@@ -67,21 +69,81 @@ def write(remote, local, uid):
     shell("rm /data/local/tmp/bookgoblin-fixture")
 
 def dump():
-    shell("uiautomator", "dump", "/sdcard/upgrade-ui.xml")
-    return ET.fromstring(shell("cat", "/sdcard/upgrade-ui.xml"))
+    path = "/sdcard/upgrade-ui.xml"
+    shell("rm", "-f", path)
+    shell("uiautomator", "dump", path)
+    return ET.fromstring(shell("cat", path))
 
-def check_ui():
-    tree = dump()
-    assert not any("could not be opened" in n.get("text", "") for n in tree.iter()), "Library failed to open"
-    for n in tree.iter():
-        if n.get("text") == "Library":
-            import re
-            x1,y1,x2,y2 = map(int,re.findall(r"\d+", n.get("bounds","")))
-            shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
-            time.sleep(2)
-            break
-    tree = dump()
-    assert any("Upgrade Fixture Alpha" in (n.get("text","") + n.get("content-desc","")) for n in tree.iter()), "Seeded book not visible in library"
+def bounds(node):
+    coords = tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+    if len(coords) != 4 or coords[2] <= coords[0] or coords[3] <= coords[1]:
+        return None
+    return coords
+
+def app_nodes(tree):
+    return [n for n in tree.iter("node") if n.get("package") == PKG and bounds(n)]
+
+def label(node):
+    return node.get("text", "") + " " + node.get("content-desc", "")
+
+def tap(node):
+    x1, y1, x2, y2 = bounds(node)
+    shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+
+def check_ui(stage):
+    # Wait for the app's own window and the actual library view, not a
+    # fixed startup delay or a potentially stale/system-owned XML snapshot.
+    deadline = time.monotonic() + 60
+    next_tap = 0.0
+    last_tree = None
+    last_error = ""
+    while time.monotonic() < deadline:
+        try:
+            last_tree = dump()
+        except (subprocess.CalledProcessError, ET.ParseError) as error:
+            last_error = str(error)
+            time.sleep(1)
+            continue
+        nodes = app_nodes(last_tree)
+        if any("could not be opened" in label(n).lower() for n in nodes):
+            capture_diagnostics(stage, last_tree)
+            raise AssertionError(f"{stage}: Library failed to open")
+        in_library = any(n.get("text") == "My library" for n in nodes)
+        if in_library and any("Upgrade Fixture Alpha" in label(n) for n in nodes):
+            print(f"{stage}: seeded book visible in library", flush=True)
+            return
+        if time.monotonic() >= next_tap:
+            if not in_library:
+                tabs = [n for n in nodes if n.get("text") == "Library" or
+                        n.get("content-desc") == "Library"]
+                if tabs:
+                    # Prefer the bottom navigation tab over a Home shortcut.
+                    tap(max(tabs, key=lambda n: bounds(n)[3]))
+                    next_tap = time.monotonic() + 3
+            else:
+                switch = next((n for n in nodes if n.get("content-desc") == "Switch to list view"), None)
+                if switch is not None:
+                    tap(switch)
+                    next_tap = time.monotonic() + 3
+        time.sleep(1)
+    capture_diagnostics(stage, last_tree)
+    visible = [label(n).strip() for n in app_nodes(last_tree) if label(n).strip()] if last_tree is not None else []
+    raise AssertionError(f"{stage}: Seeded book not visible in library; app labels={visible[:40]!r}; last dump error={last_error}")
+
+def capture_diagnostics(stage, tree):
+    folder = pathlib.Path("acceptance-diagnostics")
+    folder.mkdir(exist_ok=True)
+    if tree is not None:
+        ET.ElementTree(tree).write(folder / (stage + "-ui.xml"), encoding="utf-8")
+    for name, args in (
+        ("activities", ("shell", "dumpsys", "activity", "activities")),
+        ("windows", ("shell", "dumpsys", "window")),
+        ("logcat", ("logcat", "-d", "-t", "1000")),
+    ):
+        try:
+            (folder / (stage + "-" + name + ".txt")).write_text(adb(*args), encoding="utf-8")
+        except subprocess.CalledProcessError:
+            pass
 
 def verify_db(work):
     pull(DB, work / "after.db")
@@ -122,10 +184,17 @@ def main():
         if exists(PREF):
             pull(PREF, work / "prefs.xml")
             prefs = ET.parse(work / "prefs.xml").getroot()
+        seeded_keys = {"books", "analyticsPageGoal"}
+        if len(sys.argv) == 4:
+            seeded_keys.add("ui_library_list")
         for node in list(prefs):
-            if node.get("name") in ("books", "analyticsPageGoal"):
+            if node.get("name") in seeded_keys:
                 prefs.remove(node)
         ET.SubElement(prefs, "int", name="analyticsPageGoal", value="42")
+        if len(sys.argv) == 4:
+            # Compact list avoids a cover grid clipping the title on a short
+            # emulator viewport. This is a real existing user preference.
+            ET.SubElement(prefs, "boolean", name="ui_library_list", value="true")
         ET.SubElement(prefs, "string", name="books").text = json.dumps(BOOKS)
         ET.ElementTree(prefs).write(work / "prefs.xml", encoding="utf-8", xml_declaration=True)
         write(PREF, work / "prefs.xml", uid)
@@ -148,18 +217,18 @@ def main():
             shell("rm -f " + DB + "-wal " + DB + "-shm")
             write(DB, work / "before.db", uid)
         launch()
-        check_ui()
+        check_ui("baseline")
         stop()
         assert "Success" in adb("install", "-r", candidate)
         assert shell("stat -c %u " + ROOT) == uid
         shell("svc", "wifi", "disable")
         shell("svc", "data", "disable")
         launch()
-        check_ui()
+        check_ui("upgraded-offline")
         stop()
         verify_db(work)
         launch()
-        check_ui()
+        check_ui("relaunched-offline")
         stop()
         verify_db(work)
     print("Signed in-place upgrade preserved fixture library, journal, cover, goal and relaunch with Wi-Fi and cellular data disabled")
