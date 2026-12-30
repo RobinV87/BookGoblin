@@ -90,6 +90,16 @@ def tap(node):
     x1, y1, x2, y2 = bounds(node)
     shell("input", "tap", str((x1+x2)//2), str((y1+y2)//2))
 
+def artwork_notice_later(nodes):
+    # The notice occupies the non-scrolling library header. Dismiss only
+    # this known optional artwork prompt, never unrelated dialogs.
+    if not any(n.get("text", "").startswith("Missing book covers (") for n in nodes):
+        return None
+    if not any(n.get("text") == "Find covers" for n in nodes):
+        return None
+    later = [n for n in nodes if n.get("text") == "Later"]
+    return later[0] if len(later) == 1 else None
+
 def check_ui(stage):
     # Wait for the app's own window and the actual library view, not a
     # fixed startup delay or a potentially stale/system-owned XML snapshot.
@@ -121,10 +131,16 @@ def check_ui(stage):
                     tap(max(tabs, key=lambda n: bounds(n)[3]))
                     next_tap = time.monotonic() + 3
             else:
-                switch = next((n for n in nodes if n.get("content-desc") == "Switch to list view"), None)
-                if switch is not None:
-                    tap(switch)
+                later = artwork_notice_later(nodes)
+                if later is not None:
+                    print(f"{stage}: dismissing missing-cover notice", flush=True)
+                    tap(later)
                     next_tap = time.monotonic() + 3
+                else:
+                    switch = next((n for n in nodes if n.get("content-desc") == "Switch to list view"), None)
+                    if switch is not None:
+                        tap(switch)
+                        next_tap = time.monotonic() + 3
         time.sleep(1)
     capture_diagnostics(stage, last_tree)
     visible = [label(n).strip() for n in app_nodes(last_tree) if label(n).strip()] if last_tree is not None else []
