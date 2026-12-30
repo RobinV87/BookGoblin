@@ -50,12 +50,23 @@ import java.time.YearMonth
 
 class MainActivity : ComponentActivity() {
     private var syncUiEntered = false
+    private var catalogueRequest by mutableStateOf<String?>(null)
+    private fun receiveCatalogueRequest(request: android.content.Intent?) {
+        catalogueRequest = if (request?.action == CatalogueWire.ACTION_OPEN)
+            request.getStringExtra(CatalogueWire.EXTRA_ID)?.takeIf(CatalogueWire::validId) else null
+    }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveCatalogueRequest(intent)
+    }
     override fun onDestroy() {
         super.onDestroy()
         if (syncUiEntered) { synchronized(LiveRestoreJournal) { BookSyncUi.active-- }; syncUiEntered = false }
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        receiveCatalogueRequest(intent)
         synchronized(LiveRestoreJournal) { BookSyncUi.active++; syncUiEntered = true }
         initializeBookNetwork(applicationContext)
         val prefs = getSharedPreferences("bookgoblin", MODE_PRIVATE)
@@ -69,7 +80,8 @@ class MainActivity : ComponentActivity() {
                         Text("Your library could not be opened. Existing data has been preserved.")
                     }
                 } else {
-                    App(initial, prefs, if (engineSnapshotsAvailable()) repository::exportDatabaseSnapshot else null) { books -> repository.save(books) }
+                    App(initial, prefs, if (engineSnapshotsAvailable()) repository::exportDatabaseSnapshot else null,
+                        catalogueRequest = catalogueRequest, onCatalogueHandled = { catalogueRequest = null }) { books -> repository.save(books) }
                 }
             }
         }

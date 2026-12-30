@@ -40,6 +40,20 @@ internal fun OptionsScreen(backupWarning: String, available: PublicBuild?, onOpe
                 OptionRow(Icons.Default.LibraryAdd, "Import library", "Goodreads and StoryGraph CSV") { onOpen("OptionsImport") }
             }
         }
+        Text("GOBLIN ECOSYSTEM", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+        val sharing = remember { context.getSharedPreferences("catalogue_bridge", 0) }
+        var shareCatalogue by remember { mutableStateOf(sharing.getBoolean("enabled", false)) }
+        Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Share catalogue with GoblinReader", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    Switch(checked = shareCatalogue, onCheckedChange = { value ->
+                        if (sharing.edit().putBoolean("enabled", value).commit()) shareCatalogue = value
+                    })
+                }
+                Text("Allow the signed GoblinReader app to discover your saved books and wishlist. Only catalogue metadata is shared, never notes, reading history, credentials or book files. Local device only.", color = Muted, fontSize = 12.sp)
+            }
+        }
         Text("APPLICATION", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
         Surface(color = Panel, shape = RoundedCornerShape(14.dp)) {
             Column {
