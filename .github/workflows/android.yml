@@ -52,6 +52,7 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s scripts -p 'test_apk_signer_fingerprint.py'
           python3 -m unittest discover -s scripts -p 'test_release_version.py'
+          python3 -m unittest discover -s scripts -p 'test_upgrade_ui_selectors.py'
           python3 scripts/release_version.py 1
           ruby -rpsych -e 'ARGV.each { |f| Psych.parse_file(f) || abort("Empty YAML: #{f}") }' .github/workflows/*.yml
 
