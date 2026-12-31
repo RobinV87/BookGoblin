@@ -20,4 +20,6 @@ The following is a starting point for tracking upstream license obligations, not
 
 Preserve upstream license texts, copyright notices and required attribution in distributions. For binary releases, make the corresponding source and required build scripts for the exact released version available as required by the GPL, along with third-party notices and source obligations where applicable. A release must not be described as fully audited for licensing merely because this file exists.
 
-This notice does not modify existing third-party terms or certify the provenance of independently sourced content. 
+This notice does not modify existing third-party terms or certify the provenance of independently sourced content.
+
+Before distributing a GPL-licensed combined APK, review the exact GoblinEngine dependency version and its complete runtime dependency graph, particularly optional Google Play services/authentication components, for GPL compatibility. A source-only licensing change is not proof that existing or future binaries satisfy every dependency's terms.
