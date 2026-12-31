@@ -5,11 +5,16 @@ import android.content.ContentValues
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.ParcelFileDescriptor
+import java.io.File
+import java.io.FileNotFoundException
 import org.json.JSONArray
 
 /** Wire-compatible mirror of GoblinEngine LibraryCatalogueBridge v1. */
 internal object CatalogueWire {
     const val URI = "content://com.bookgoblin.catalogue/v1/books"
+    const val COVER_URI = "content://com.bookgoblin.catalogue/v1/covers"
+    const val MAX_COVER_BYTES = 5L * 1024 * 1024
     const val ACTION_OPEN = "com.goblinengine.bridge.OPEN_CATALOGUE_BOOK"
     const val EXTRA_ID = "com.goblinengine.bridge.CATALOGUE_ID"
     const val MAX_ROWS = 50000
@@ -31,6 +36,13 @@ internal object CatalogueProjection {
             field(book.status), formats, if (book.wanted) 1 else 0, if (book.favorite) 1 else 0)
     }
 }
+
+/** Only files in BookGoblin's own cover directory may be shared. */
+internal fun shareableCatalogueCover(directory: File, candidate: File): File? = runCatching {
+    val root = directory.canonicalFile
+    val file = candidate.canonicalFile
+    file.takeIf { it.parentFile == root && it.isFile && it.length() in 1L..CatalogueWire.MAX_COVER_BYTES }
+}.getOrNull()
 
 /** Read-only provider. Android checks callingPackage against the Binder UID;
  * the existing ReaderBridge pin independently authenticates the official APK. */
@@ -60,6 +72,34 @@ class LibraryCatalogueProvider : ContentProvider() {
             cursor
         }
     }
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        val ctx = context ?: throw FileNotFoundException("Cover unavailable")
+        if (callingPackage != ReaderBridge.PACKAGE || !ReaderBridge.trusted(ctx))
+            throw SecurityException("Untrusted catalogue caller")
+        val segments = uri.pathSegments
+        if (mode != "r" || uri.scheme != "content" || uri.authority != "com.bookgoblin.catalogue" ||
+            uri.query != null || uri.fragment != null || segments.size != 3 ||
+            segments[0] != "v1" || segments[1] != "covers" || !CatalogueWire.validId(segments[2]))
+            throw FileNotFoundException("Cover unavailable")
+        val sharing = ctx.getSharedPreferences("catalogue_bridge", 0)
+        return synchronized(LiveRestoreJournal) {
+            if (!sharing.getBoolean("enabled", false) || LiveRestoreJournal.hasPending(ctx))
+                throw FileNotFoundException("Cover unavailable")
+            val book = BookRepository(ctx, ctx.getSharedPreferences("bookgoblin", 0)).load()
+                .firstOrNull { it.id == segments[2] } ?: throw FileNotFoundException("Cover unavailable")
+            val source = book.cover
+            val candidate = when {
+                source.startsWith("https://covers.openlibrary.org/") -> CoverStorage.cached(ctx, source)
+                source.isNotBlank() && !source.contains("://") -> File(source)
+                else -> null
+            } ?: throw FileNotFoundException("Cover unavailable")
+            val file = shareableCatalogueCover(File(ctx.filesDir, "covers"), candidate)
+                ?: throw FileNotFoundException("Cover unavailable")
+            if (!sharing.getBoolean("enabled", false)) throw FileNotFoundException("Cover unavailable")
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+    }
+
     override fun getType(uri: Uri): String? = null
     override fun insert(uri: Uri, values: ContentValues?): Uri? = throw UnsupportedOperationException()
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = throw UnsupportedOperationException()
