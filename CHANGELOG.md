@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Updated public documentation: current download links, clearer product overview, user guide and privacy/data-recovery reference.
+
+## 0.3.0-beta.2 — build 65
+
+Released as [android-build-65](https://github.com/RobinV87/BookGoblin/releases/tag/android-build-65).
+
+- Added read-only sharing of locally stored book covers with the officially signed GoblinReader companion, when catalogue sharing is enabled.
+- GoblinReader beta.12 or newer can display available shared artwork in Mood Reader without downloading it again. Missing covers retain the fallback.
+- Catalogue sharing remains opt-in and device-local. No book contents, private notes or credentials are exposed by the cover endpoint.
+
+The published GitHub release notes reused the beta.1 description. This changelog records the additional functionality in build 65 without changing the published APK or tag.
+
+## 0.3.0-beta.1 — build 64
+
 ### BookGoblin enters beta
 
 BookGoblin 0.3.0-beta.1 is the first opt-in beta of the reading-first library experience. The stable bridge (0.2.63) remains available for readers who prefer stable releases.
