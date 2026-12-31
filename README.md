@@ -1,68 +1,87 @@
 # BookGoblin
 
-**Your books, your library, your data.**
+**Your library. Your reading journey. Your data.**
 
-BookGoblin is a local-first Android app for cataloguing the books you own, keeping track of what you read, and remembering the stories along the way. Build your personal library without creating an account or depending on a cloud service.
+BookGoblin is a local-first Android app for book lovers and collectors. Catalogue the books you own, find your next read, track your progress and keep a personal record of the stories you discover. Your library works offline, without a mandatory account or subscription.
 
-## Download
+Think of BookGoblin as your personal librarian and reading journal, not an ebook reader or an audiobook player. For reading DRM-free EPUBs and comics, use its optional companion [GoblinReader](https://github.com/RobinV87/GoblinReader).
 
-Requires **Android 8.0 (API 26) or newer**.
+## Get BookGoblin for Android
 
-| Channel | Download |
+**Android 8.0 (API 26) or newer.** Designed for phones and tablets.
+
+| Release channel | Download |
 | --- | --- |
-| Beta (early access) | [Download beta APK — 0.3.0-beta.2](https://github.com/RobinV87/BookGoblin/releases/download/android-build-65/BookGoblin-Android.apk) · [Release notes and checksum](https://github.com/RobinV87/BookGoblin/releases/tag/android-build-65) |
-| Stable | [Latest stable release (APK)](https://github.com/RobinV87/BookGoblin/releases/latest/download/BookGoblin-Android.apk) · [Release notes](https://github.com/RobinV87/BookGoblin/releases/latest) |
+| **Beta: 0.3.0-beta.2 (build 65)** | [Download APK](https://github.com/RobinV87/BookGoblin/releases/download/android-build-65/BookGoblin-Android.apk) · [Release notes and checksum](https://github.com/RobinV87/BookGoblin/releases/tag/android-build-65) |
+| Stable: 0.2.63 (build 63) | [Download APK](https://github.com/RobinV87/BookGoblin/releases/download/android-build-63/BookGoblin-Android.apk) · [Release notes](https://github.com/RobinV87/BookGoblin/releases/tag/android-build-63) |
 
-[**All releases, including newer betas**](https://github.com/RobinV87/BookGoblin/releases) · [Changelog](CHANGELOG.md)
+[All releases, including newer betas](https://github.com/RobinV87/BookGoblin/releases) · [Changelog](CHANGELOG.md)
 
-GitHub's "Latest" label points to the stable channel; betas appear as pre-releases. Choose the most recent beta on the full releases page if it is newer than the download above.
+Beta is early-access software, not the finished 1.0 release. Newer pre-releases appear on the full releases page; GitHub's Latest label normally refers to the stable channel.
 
-## What you can do
+## Make your collection yours
 
-- **Build your library.** Catalogue physical books, ebooks, manga, comics and audiobooks. Browse cover shelves or lists, search, filter and organize by series, author, genre, custom lists, ratings and ownership.
-- **Keep track of reading.** See your current books, reading status, progress and reading insights. Record physical pages and keep personal journal notes in the Scriptorium.
-- **Discover and collect.** Scan ISBN barcodes, search for editions and covers, and maintain wishlists and favorite authors. Metadata and covers from online sources can vary by edition; verify the details for your own copy.
-- **Bring your collection with you.** Import Goodreads or StoryGraph CSV files with a preview of new, duplicate and invalid entries. Existing books are preserved.
-- **Remember the story.** Optionally link compatible, officially signed [GoblinReader](https://github.com/RobinV87/GoblinReader) installations for a consented, spoiler-scoped Codex preview. Your print journal stays independent, and your physical reading position is yours to log.
-- **Protect the hoard.** Create portable exports and local recovery snapshots, and optionally configure GoblinSync backup destinations.
-
-BookGoblin is a catalogue and reading tracker, not an ebook or audiobook player. Use GoblinReader to read EPUBs.
-
-## Privacy and data ownership
-
-BookGoblin is designed around local ownership: no account required for your library, no advertisements and no tracking as part of the reading experience. Your collection, notes and progress stay in your app's local storage unless you explicitly export or configure a backup.
-
-Online book lookup, cover downloads, update checks and optional backup destinations need a network connection. Online lookup sends the relevant search to the metadata provider. The core library works offline. Imports are processed on your device.
-
-Automatic local snapshots are helpful, but clearing app data or uninstalling deletes app-private storage. Keep an independent portable backup outside the app. Optional backup destinations include local storage, NAS, configured Google Drive or a self-hosted vault; provider-specific recovery requirements apply. Backup is not automatic two-way synchronization, and Reader links may need to be recreated after recovery.
-
-## Install and update
-
-1. Download the official APK from your chosen release above (not the "Source code" ZIP).
-2. Open it on your Android device. If Android prompts for permission to install from that source, review the prompt and approve only if you trust the APK.
-3. For an existing installation, export a backup first and install the new APK over the existing app. **Do not uninstall BookGoblin just to update.**
-4. In the app, open **Settings → App updates**, select your preferred release channel and check for updates. Confirm installation in Android when prompted.
-
-Beta is opt-in and may contain bugs. Switching to Stable does not downgrade an installed beta. Check that the library, journal, progress and covers are intact after an upgrade. Never rely on a single backup destination or restore a newer backup into an unsupported older version.
-
-## The Goblin reading ecosystem
-
-| Project | Purpose |
+| | What BookGoblin does |
 | --- | --- |
-| **BookGoblin** | Your collection, wishlist and reading history |
-| [GoblinReader](https://github.com/RobinV87/GoblinReader) | A dedicated Android reading companion |
-| [GoblinEngine](https://github.com/RobinV87/GoblinEngine) | Shared infrastructure for the Goblin apps |
+| **Personal library** | Catalogue physical books, ebooks, manga, comics and audiobooks. Browse cover shelves or lists; organise by author, series, genre, status, custom lists, ratings and ownership format. |
+| **Reading tracker** | See what you're currently reading, record pages or listening minutes, set daily goals and review your reading history and insights. |
+| **Book discovery** | Scan ISBN barcodes, search titles and editions, explore authors, maintain wishlists and save your favourite authors. Choose your own covers or download available artwork. |
+| **Scriptorium** | Keep personal notes, observations and a reading journal for each book. |
+| **Living Codex** | Build your own reference to characters, places, concepts, theories and relationships. Keep scoped entries tied to your explicitly recorded reading position. |
+| **Bring your library** | Preview and import Goodreads or StoryGraph CSV exports without replacing existing books. Repair missing ISBNs, authors or covers through dedicated maintenance tools. |
+| **Protect the hoard** | Export your library, create local snapshots and optionally configure GoblinSync for local folders, NAS, Google Drive or a compatible self-hosted vault. |
 
-Each app is useful independently. Integrations are optional; they do not turn your local libraries into a shared editable database.
+BookGoblin does not download the contents of books, play audiobooks or require a social network. Online metadata is a convenience: verify ISBN, edition, cover and page count against your own copy.
+
+## Better together, independent by design
+
+| App | Role |
+| --- | --- |
+| **BookGoblin** | Your personal library, wishlist, reading history and manual journals. |
+| [GoblinReader](https://github.com/RobinV87/GoblinReader) | Your reading room for DRM-free EPUBs and comics, with saved progress and a personal story companion. |
+| [GoblinEngine](https://github.com/RobinV87/GoblinEngine) | Shared local-first infrastructure, backup tools and app integration. |
+
+With compatible officially signed apps on the same device, you can optionally share your BookGoblin catalogue and available saved covers with GoblinReader's Mood Reader. Link an exact EPUB to open it in GoblinReader, see an informational reading-progress estimate and request an approved, spoiler-scoped Codex preview.
+
+These are optional, local integrations. BookGoblin's own collection and journals do not depend on GoblinReader. There is no shared editable database, automatic cross-edition journal merge or guaranteed live cross-device progress sync.
+
+## Your library belongs to you
+
+- Core library management, manual reading tracking and journals work offline.
+- No mandatory account, advertising or subscription is part of the core reading-library experience.
+- Online lookup sends relevant search terms or ISBNs to metadata services; cover downloads and GitHub update checks also use the network.
+- Your catalogue, reading records and notes stay in app-private storage unless you explicitly share with the companion, export or configure backup destinations.
+- Portable backups contain private reading information and are not encrypted. Store them securely outside the app. Uninstalling or clearing app data removes local snapshots too.
+
+Optional backups and recovery are not the same as continuous multi-device synchronisation. Reader files and device-local links are recovered separately.
+
+## Start here
+
+1. Download the official APK above, not the source-code ZIP. Review Android's install prompt.
+2. Open **Add** to scan an ISBN, search for a title or enter a book manually. Or open **Options → Import library** for your existing collection.
+3. Open a book to log progress, update edition details, write in the Scriptorium or open the Living Codex.
+4. Keep an independent backup via **Options → Backup & restore → Back up**.
+
+Existing users: export a backup before updating, then install the signed APK over the existing installation. **Do not uninstall or clear data to update.** In-app updates are under **Options → App updates**, where you can select Stable or Beta. Switching channels does not downgrade an installed app.
+
+## Documentation
+
+- [User guide](docs/USER_GUIDE.md): getting started, catalogue management, reading, backups and companion integration.
+- [Privacy, data ownership and recovery](docs/DATA_OWNERSHIP.md): what stays local, what is shared and how to keep your data safe.
+- [Changelog](CHANGELOG.md) and [all releases](https://github.com/RobinV87/BookGoblin/releases): changes and downloads.
+- [Android release procedure](docs/ANDROID_RELEASE.md) and [update architecture](docs/ANDROID_UPDATES.md): developer and signing reference.
+- [Beta acceptance](docs/BETA_ACCEPTANCE.md) and [ecosystem acceptance](docs/ECOSYSTEM_ACCEPTANCE.md): release gates and validation evidence. Some engineering notes describe earlier milestones; use the current user guide for installed beta behavior.
 
 ## Feedback and development
 
-BookGoblin is in active development. Share reproducible bugs and suggestions in [GitHub Issues](https://github.com/RobinV87/BookGoblin/issues), including your app version, Android version, expected behavior and steps to reproduce. Do not attach private library data, credentials or recovery keys.
+BookGoblin is publicly developed and currently in beta. Report reproducible bugs or suggestions in [GitHub Issues](https://github.com/RobinV87/BookGoblin/issues). Include Android version, app version, steps, and expected versus actual behavior. Never include private reading records, credentials, recovery keys or signing material.
 
-Build from source using JDK 17 and Android SDK 37:
+Build from source with JDK 17 and Android SDK 37:
 
 ```sh
-./gradlew :app:assembleDebug :app:testDebugUnitTest
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-Debug builds are for development and may not share the production APK's signing certificate. They cannot necessarily update an official installation. See [Android release](docs/ANDROID_RELEASE.md) and [Android updates](docs/ANDROID_UPDATES.md) for signing, release and upgrade requirements.
+Debug builds are for development. They may not have the same signing identity as official releases and must not be used to replace a production installation. See the release documentation for production configuration and signing requirements.
+
+**Collect. Read. Remember. Protect the hoard.**
