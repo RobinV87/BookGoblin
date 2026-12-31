@@ -20,4 +20,19 @@ class CatalogueProjectionTest {
             progress = 0, total = 0, notes = "")
         assertNull(CatalogueProjection.row(book, null))
     }
+    @Test fun coverSharingIsRestrictedToBoundedFilesInArtworkDirectory() {
+        val root = java.nio.file.Files.createTempDirectory("catalogue-cover").toFile()
+        try {
+            val covers = java.io.File(root, "covers").apply { mkdir() }
+            val image = java.io.File(covers, "cover.jpg").apply { writeBytes(byteArrayOf(1, 2)) }
+            val privateFile = java.io.File(root, "private.txt").apply { writeText("private") }
+            val empty = java.io.File(covers, "empty.jpg").apply { createNewFile() }
+            val oversized = java.io.File(covers, "large.jpg")
+            java.io.RandomAccessFile(oversized, "rw").use { it.setLength(CatalogueWire.MAX_COVER_BYTES + 1) }
+            assertEquals(image.canonicalFile, shareableCatalogueCover(covers, image))
+            assertNull(shareableCatalogueCover(covers, privateFile))
+            assertNull(shareableCatalogueCover(covers, empty))
+            assertNull(shareableCatalogueCover(covers, oversized))
+        } finally { root.deleteRecursively() }
+    }
 }
