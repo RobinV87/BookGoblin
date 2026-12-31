@@ -1,45 +1,68 @@
 # BookGoblin
 
-An offline-first native Android library and reading tracker, inspired by the BookGoblin concept and built using FitGoblin's Android/Compose build foundation.
+**Your books, your library, your data.**
 
-## Features
+BookGoblin is a local-first Android app for cataloguing the books you own, keeping track of what you read, and remembering the stories along the way. Build your personal library without creating an account or depending on a cloud service.
 
-Add, edit, search, filter and delete books, manga, comics and audiobooks. Record reading status, page or listening-minute progress and notes. Home shows currently reading items; Stats includes reading analytics. Track physical and digital ownership, wishlists, favorite authors, series, custom lists, ratings and Scriptorium journal notes. Scan ISBN barcodes or look up books by ISBN. The app starts with an empty library and works without an account or network.
+## Download
 
-Your library is stored locally in app-private storage. It does not sync, and uninstalling or clearing app data deletes it. Audio playback and the shared Goblin backend are not implemented. Audiobook tracking records minutes; it does not play audio.
+Requires **Android 8.0 (API 26) or newer**.
 
-## Build
+| Channel | Download |
+| --- | --- |
+| Beta (early access) | [Download beta APK — 0.3.0-beta.2](https://github.com/RobinV87/BookGoblin/releases/download/android-build-65/BookGoblin-Android.apk) · [Release notes and checksum](https://github.com/RobinV87/BookGoblin/releases/tag/android-build-65) |
+| Stable | [Latest stable release (APK)](https://github.com/RobinV87/BookGoblin/releases/latest/download/BookGoblin-Android.apk) · [Release notes](https://github.com/RobinV87/BookGoblin/releases/latest) |
 
-Use JDK 17 and Android SDK 35. Run `./gradlew :app:assembleDebug :app:testDebugUnitTest`; the APK is at `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions also builds a debug APK on pushes and pull requests. Debug builds are for testing, and independently signed builds cannot necessarily update each other.
+[**All releases, including newer betas**](https://github.com/RobinV87/BookGoblin/releases) · [Changelog](CHANGELOG.md)
 
-## Android updates
+GitHub's "Latest" label points to the stable channel; betas appear as pre-releases. Choose the most recent beta on the full releases page if it is newer than the download above.
 
-Tap **Updates → Check for updates** to check public GitHub Android releases. When a newer release is available, choose **Download & install** and confirm in Android. The app checks the APK's package, build number and signing certificate before handing it to Android. On the first attempt, Android may ask you to allow BookGoblin to install apps; return to BookGoblin and tap **Install update**.
+## What you can do
 
-A GitHub commit alone does not publish an update. The tag-based release procedure, existing key requirements and upgrade compatibility checks are documented in [Android release](docs/ANDROID_RELEASE.md). Never generate a replacement for the existing key or commit it to the repository. A build signed by a different key cannot update an existing installation in place. Back up your library before changing installations and verify that the backup can be restored.
+- **Build your library.** Catalogue physical books, ebooks, manga, comics and audiobooks. Browse cover shelves or lists, search, filter and organize by series, author, genre, custom lists, ratings and ownership.
+- **Keep track of reading.** See your current books, reading status, progress and reading insights. Record physical pages and keep personal journal notes in the Scriptorium.
+- **Discover and collect.** Scan ISBN barcodes, search for editions and covers, and maintain wishlists and favorite authors. Metadata and covers from online sources can vary by edition; verify the details for your own copy.
+- **Bring your collection with you.** Import Goodreads or StoryGraph CSV files with a preview of new, duplicate and invalid entries. Existing books are preserved.
+- **Remember the story.** Optionally link compatible, officially signed [GoblinReader](https://github.com/RobinV87/GoblinReader) installations for a consented, spoiler-scoped Codex preview. Your print journal stays independent, and your physical reading position is yours to log.
+- **Protect the hoard.** Create portable exports and local recovery snapshots, and optionally configure GoblinSync backup destinations.
 
-## Book lookup and covers
+BookGoblin is a catalogue and reading tracker, not an ebook or audiobook player. Use GoblinReader to read EPUBs.
 
-In Add Book, enter at least three characters of a title to search Open Library. Select a result to fill title and author, a representative page count (when available), and a cover. Open Library results may combine editions, so page counts and covers can differ from your copy; edit the fields as needed. Your search title is sent to Open Library. Covers are downloaded from Open Library the first time and kept in an up-to-150 MB image cache for faster repeat viewing. Cached covers can be shown offline, but Android may clear cached data and older entries are removed as the cache fills. Chosen cover photos remain in private app storage. You can choose your own cover image instead. Existing local covers and books still work without internet.
+## Privacy and data ownership
 
-## Import your existing library
+BookGoblin is designed around local ownership: no account required for your library, no advertisements and no tracking as part of the reading experience. Your collection, notes and progress stay in your app's local storage unless you explicitly export or configure a backup.
 
-Export your library as CSV from Goodreads (My Books → Import and export) or StoryGraph (Manage Account → Export StoryGraph Library). In BookGoblin, open **Options → Import library → Choose CSV file**. The app detects the source and previews new books, duplicates and invalid rows before saving.
+Online book lookup, cover downloads, update checks and optional backup destinations need a network connection. Online lookup sends the relevant search to the metadata provider. The core library works offline. Imports are processed on your device.
 
-Imports run locally, without sending the CSV to a server. Existing library and wishlist entries are preserved; matching ISBNs or normalized title and author are skipped, including duplicates within the file. UTF-8 CSV files up to 10 MB are supported.
+Automatic local snapshots are helpful, but clearing app data or uninstalling deletes app-private storage. Keep an independent portable backup outside the app. Optional backup destinations include local storage, NAS, configured Google Drive or a self-hosted vault; provider-specific recovery requirements apply. Backup is not automatic two-way synchronization, and Reader links may need to be recreated after recovery.
 
-Titles, authors, valid ISBNs, statuses, ratings, reviews, tags/shelves, available page counts and publication years are imported. Known owned formats are recorded when ownership is explicit. Dates, read counts and original fractional ratings are retained in notes; they do not create daily reading history. Fractional ratings round to whole stars, and did-not-finish maps to On hold. Unknown totals remain unknown; audiobook page counts are not treated as minutes. Covers, moods and other platform-specific fields are not imported. Keep the original CSV and make a JSON backup before importing.
+## Install and update
 
-## Automatic local backups
+1. Download the official APK from your chosen release above (not the "Source code" ZIP).
+2. Open it on your Android device. If Android prompts for permission to install from that source, review the prompt and approve only if you trust the APK.
+3. For an existing installation, export a backup first and install the new APK over the existing app. **Do not uninstall BookGoblin just to update.**
+4. In the app, open **Settings → App updates**, select your preferred release channel and check for updates. Confirm installation in Android when prompted.
 
-BookGoblin creates one validated daily snapshot while the app is running and retains the seven most recent daily snapshots plus seven safety/manual snapshots. Open **Options → Backup & restore** to create or restore a local snapshot. A safety snapshot is required before CSV import or library replacement; if it fails, the operation stops. Snapshots include library entries and locally stored covers within the existing 50 MB backup limit. They are private to the app and are deleted when app data is cleared or the app is uninstalled. Export a separate JSON backup for device loss. No background scheduling while the app is closed is promised.
+Beta is opt-in and may contain bugs. Switching to Stable does not downgrade an installed beta. Check that the library, journal, progress and covers are intact after an upgrade. Never rely on a single backup destination or restore a newer backup into an unsupported older version.
 
-## Library backup and reading history
+## The Goblin reading ecosystem
 
-Open **Options → Backup & restore** to save a JSON backup with books, lists, ratings, reading history and locally selected covers (up to 50 MB total, 5 MB per cover). The file contains your notes and is not encrypted. Restore validates and previews the file before replacing this device's library. Back up the current library before restoring. Online cover links are included, but the cached online images are not; they need internet to load again.
+| Project | Purpose |
+| --- | --- |
+| **BookGoblin** | Your collection, wishlist and reading history |
+| [GoblinReader](https://github.com/RobinV87/GoblinReader) | A dedicated Android reading companion |
+| [GoblinEngine](https://github.com/RobinV87/GoblinEngine) | Shared infrastructure for the Goblin apps |
 
-Use the book editor to assign favorites, comma-separated custom lists, series and series number, genre and a 1–5 star rating. Filter by list or series in My Library; Series orders books by series and number. Increasing existing progress records the increase on that day, in pages or audiobook minutes. Existing progress and new books' starting progress are not backfilled as reading history; reducing progress does not erase previous entries. Deleting a book also deletes its history. Stats show recorded activity separately from current progress.
+Each app is useful independently. Integrations are optional; they do not turn your local libraries into a shared editable database.
 
-Search results include recognized Open Library subjects as genres. After choosing a result, BookGoblin checks matching editions for a series and number when available. Open Library data varies between editions; check the suggested values. Personal lists, progress, favorites and ratings remain yours to fill in.
+## Feedback and development
 
-Release design and migration details: [Android release](docs/ANDROID_RELEASE.md) and [Android updates](docs/ANDROID_UPDATES.md).
+BookGoblin is in active development. Share reproducible bugs and suggestions in [GitHub Issues](https://github.com/RobinV87/BookGoblin/issues), including your app version, Android version, expected behavior and steps to reproduce. Do not attach private library data, credentials or recovery keys.
+
+Build from source using JDK 17 and Android SDK 37:
+
+```sh
+./gradlew :app:assembleDebug :app:testDebugUnitTest
+```
+
+Debug builds are for development and may not share the production APK's signing certificate. They cannot necessarily update an official installation. See [Android release](docs/ANDROID_RELEASE.md) and [Android updates](docs/ANDROID_UPDATES.md) for signing, release and upgrade requirements.
