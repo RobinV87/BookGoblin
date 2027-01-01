@@ -6,6 +6,8 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.Binder
+import com.goblinengine.security.AndroidPeerGuard
 import java.io.File
 import java.io.FileNotFoundException
 import org.json.JSONArray
@@ -51,7 +53,7 @@ class LibraryCatalogueProvider : ContentProvider() {
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?,
         selectionArgs: Array<out String>?, sortOrder: String?): Cursor? {
         val ctx = context ?: return null
-        if (callingPackage != ReaderBridge.PACKAGE || !ReaderBridge.trusted(ctx))
+        if (!AndroidPeerGuard.isBinderCaller(ctx, callingPackage, Binder.getCallingUid(), ReaderBridge.PACKAGE, ReaderBridge.PIN))
             throw SecurityException("Untrusted catalogue caller")
         if (uri.toString() != CatalogueWire.URI || projection != null || selection != null ||
             selectionArgs != null || sortOrder != null) return null
@@ -74,7 +76,7 @@ class LibraryCatalogueProvider : ContentProvider() {
     }
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         val ctx = context ?: throw FileNotFoundException("Cover unavailable")
-        if (callingPackage != ReaderBridge.PACKAGE || !ReaderBridge.trusted(ctx))
+        if (!AndroidPeerGuard.isBinderCaller(ctx, callingPackage, Binder.getCallingUid(), ReaderBridge.PACKAGE, ReaderBridge.PIN))
             throw SecurityException("Untrusted catalogue caller")
         val segments = uri.pathSegments
         if (mode != "r" || uri.scheme != "content" || uri.authority != "com.bookgoblin.catalogue" ||

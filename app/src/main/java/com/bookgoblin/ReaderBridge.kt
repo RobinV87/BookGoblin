@@ -1,9 +1,8 @@
 package com.bookgoblin
 
 import android.content.Context
+import com.goblinengine.security.AndroidPeerGuard
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -39,15 +38,7 @@ internal object ReaderBridge {
         require(total > 0) { "Empty file" }
         return hex(digest.digest())
     }
-    @Suppress("DEPRECATION")
-    fun trusted(context: Context): Boolean = runCatching {
-        val pm = context.packageManager
-        val signatures = if (Build.VERSION.SDK_INT >= 28) {
-            pm.getPackageInfo(PACKAGE, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners
-        } else pm.getPackageInfo(PACKAGE, PackageManager.GET_SIGNATURES).signatures
-        signatures != null && signatures.size == 1 &&
-            hex(MessageDigest.getInstance("SHA-256").digest(signatures[0].toByteArray())) == PIN
-    }.getOrDefault(false)
+    fun trusted(context: Context): Boolean = AndroidPeerGuard.isInstalledPeer(context, PACKAGE, PIN)
     @Suppress("DEPRECATION")
     fun installedVersion(context: Context): String? = runCatching {
         context.packageManager.getPackageInfo(PACKAGE, 0).versionName
