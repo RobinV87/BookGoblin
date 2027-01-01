@@ -30,4 +30,20 @@ class BackupValidationTest {
         assertNull(parseBackupBytes(backup(JSONArray().put(book()))).settings)
     }
     @Test fun rejectsInvalidReadingGoal() { rejected(portable(0)) }
+    @Test fun rejectsDuplicateJsonKeysBeforeBackupInterpretation() {
+        val raw = String(backup(JSONArray().put(book())), Charsets.UTF_8)
+        rejected(raw.replace("\"version\":1", "\"version\":1,\"version\":1").toByteArray())
+        rejected((raw + " {}").toByteArray())
+    }
+    @Test fun rejectsMalformedUtf8AndExcessiveDepth() {
+        rejected(byteArrayOf(0xc3.toByte(), 0x28))
+        val raw = """{"format":"BookGoblin backup","version":1,"books":[],"extra":""" +
+            "[".repeat(70) + "0" + "]".repeat(70) + "}"
+        rejected(raw.toByteArray())
+    }
+    @Test fun permitsExistingLargeEmbeddedCoverStringBudget() {
+        val text = "a".repeat(7 * 1024 * 1024)
+        val root = BackupParserGuard.parse(JSONObject().put("coverData", text).toString().toByteArray())
+        assertEquals(text.length, root.getString("coverData").length)
+    }
 }
