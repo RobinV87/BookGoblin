@@ -68,4 +68,3 @@ internal object PeerSignerPolicy {
         return MessageDigest.isEqual(expected, actual)
     }
 }
-
