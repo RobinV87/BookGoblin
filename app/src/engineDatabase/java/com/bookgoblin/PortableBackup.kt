@@ -81,7 +81,7 @@ internal fun decodePortableArchive(bytes: ByteArray, staging: File): ByteArray {
         }
         val destination = File(work, "validated-payload").canonicalFile.toPath()
         BackupRestore.restore(staged.toPath(), destination, "com.bookgoblin", 2..2, limits) { true }
-        val root = JSONObject(File(destination.toFile(), "library.json").inputStream().use { readBounded(it, MAX_PAYLOAD) }.toString(Charsets.UTF_8))
+        val root = BackupParserGuard.parse(File(destination.toFile(), "library.json").inputStream().use { readBounded(it, MAX_PAYLOAD) })
         val books = root.getJSONArray("books")
         require(books.length() <= 10000)
         val expected = mutableSetOf(PAYLOAD)
