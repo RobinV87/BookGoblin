@@ -60,7 +60,7 @@ private fun parseBackup(context: Context, uri: Uri): Preview {
 }
 internal fun parseBackupBytes(bytes: ByteArray): Preview {
     require(bytes.size <= MAX_BACKUP) { "File is too large." }
-    val root = JSONObject(bytes.toString(Charsets.UTF_8))
+    val root = BackupParserGuard.parse(bytes)
     require(root.getString("format") == "BookGoblin backup" && root.getInt("version") in 1..2) { "Unsupported backup format." }
     val books = root.getJSONArray("books")
     require(books.length() <= 10000) { "Too many books." }
