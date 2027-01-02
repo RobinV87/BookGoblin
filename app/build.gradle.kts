@@ -38,7 +38,7 @@ android {
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
-    if (syncEnabled) implementation("com.goblinengine:goblinengine-android:0.4.0-alpha.13")
+    if (syncEnabled) implementation("com.goblinengine:goblinengine-android:0.4.0-alpha.14")
     else implementation("com.fasterxml.jackson.core:jackson-core:2.18.11")
     if (providers.gradleProperty("goblinEnginePilot").orNull == "true") {
         androidTestImplementation("androidx.test:runner:1.6.2")
