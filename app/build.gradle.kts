@@ -39,15 +39,15 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
     if (syncEnabled) implementation("com.goblinengine:goblinengine-android:0.4.0-alpha.14")
-    else implementation("com.fasterxml.jackson.core:jackson-core:2.18.11")
+    else implementation("com.fasterxml.jackson.core:jackson-core:2.23.1")
     if (providers.gradleProperty("goblinEnginePilot").orNull == "true") {
         androidTestImplementation("androidx.test:runner:1.6.2")
         androidTestImplementation("androidx.test.ext:junit:1.2.1")
         androidTestImplementation("androidx.test:core:1.6.1")
     }
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    implementation("org.commonmark:commonmark:0.24.0")
-    implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
+    implementation("org.commonmark:commonmark:0.33.0")
+    implementation("org.commonmark:commonmark-ext-gfm-tables:0.33.0")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.material3:material3")
