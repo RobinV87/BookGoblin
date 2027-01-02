@@ -93,14 +93,14 @@ jobs:
           jq -n --arg commit "$GITHUB_SHA" --arg verification_run "$VERIFY_RUN" --arg baseline "$BASELINE" --arg api "$API_LEVEL" --arg sha256 "$digest" \
             '{commit: $commit, verification_run: $verification_run, baseline: $baseline, api: $api, sha256: $sha256}' > beta-passed.json
       - name: Save passing APK identity
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: beta-passed-api-${{ matrix.api }}
           path: beta-passed.json
           if-no-files-found: error
       - name: Upload acceptance evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: beta-acceptance-api-${{ matrix.api }}
           path: |
