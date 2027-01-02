@@ -91,7 +91,7 @@ jobs:
           ./gradlew --build-cache --max-workers=2 --profile --console=plain --stacktrace -Pkotlin.build.report.output=file "${tasks[@]}"
       - name: Upload diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: pr-${{ matrix.check }}-${{ github.run_attempt }}
           path: |
@@ -174,7 +174,7 @@ jobs:
           ./gradlew --build-cache --max-workers=2 --profile --console=plain --stacktrace -Pkotlin.build.report.output=file -PgoblinSyncEnabled=true -PbookGoblinUnsignedCandidate=true "-PbookGoblinBuildNumber=$BUILD_CODE" "-PbookGoblinVersionName=$VERSION_NAME" "${tasks[@]}"
       - name: Upload diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: production-${{ matrix.check }}-${{ github.run_attempt }}
           path: |
@@ -225,7 +225,7 @@ jobs:
           printf '%s\n' "$VERSION_NAME" > version-name.txt
           sha256sum BookGoblin-unsigned.apk > candidate.sha256
       - name: Upload unsigned release candidate
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           # Stable within this run, even if only failed sibling jobs are retried.
           name: bookgoblin-unsigned-release
@@ -235,7 +235,7 @@ jobs:
           retention-days: 30
       - name: Upload diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release-candidate-diagnostics-${{ github.run_attempt }}
           path: |
